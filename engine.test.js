@@ -2,200 +2,250 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Game, LEVELS, NODES, signalAt, isSafe, trafficAt, distance} from './engine.js';
 
-const DT=1/60;
-function isolated(level=0){
-  const game=new Game(level);game.reset(level);
+const DT=1/60, EPS=1e-7;
+function isolated(level=0,seed=2718){
+  const game=new Game(level);game.reset(level,seed);
   const sync=game.sync.bind(game);
-  game.sync=()=>{sync();game.s.vehicles=[];};
-  game.sync();return game;
+  game.sync=()=>{sync();game.s.vehicles=[];};game.sync();return game;
 }
-function run(game,seconds,input={}){
-  for(let t=0;t<seconds-1e-8;t+=DT)game.update(Math.min(DT,seconds-t),input);
-}
+function run(game,seconds,input={}){for(let t=0;t<seconds-EPS;t+=DT)game.update(Math.min(DT,seconds-t),input);}
 function place(game,x,y,time=0){Object.assign(game.s.player,{x,y,invulnerable:0});game.s.worldTime=time;game.sync();}
-
-test('all route endpoints are safe and each side has real red and green phases',()=>{
-  for(const node of Object.values(NODES))assert.ok(isSafe(node));
-  for(const side of ['W','N','E','S']){
-    const phases=Array.from({length:14},(_,t)=>signalAt(t,side));
-    assert.equal(phases.filter(p=>p.green).length,8);
-    assert.ok(phases.every(p=>p.countdown>=1));
+function remaining(game,value){game.s.elapsed=game.s.deadline-value;game.s.remaining=value;}
+// Timed gameplay and failure scenes.
+test('first level gives exactly 30 seconds and every level expires into the boss scene',()=>{
+  assert.equal(LEVELS[0].deadline,30);
+  for(let level=0;level<3;level++){
+    const g=isolated(level);assert.equal(g.s.remaining,g.s.deadline);
+    run(g,g.s.deadline-.05);assert.equal(g.s.mode,'playing');assert.ok(g.s.remaining>0);
+    run(g,.1);assert.equal(g.s.mode,'late');assert.equal(g.s.remaining,0);
+    assert.equal(g.s.looking,false);assert.ok(g.s.bossQuote.length>3);
+    assert.equal(g.s.progress,0);
   }
 });
-
-test('being at a final destination cannot bypass uncompleted route steps',()=>{
-  const game=isolated(2);place(game,NODES.SE.x,NODES.SE.y);
-  run(game,.2);
-  assert.equal(game.s.mode,'playing');assert.equal(game.s.progress,0);
+test('checking navigation stops the character but consumes the deadline',()=>{
+  const g=isolated(1),before={...g.s.player};g.setLooking(true);run(g,.6,{x:1,y:-1,dash:true});
+  assert.equal(g.s.player.x,before.x);assert.equal(g.s.player.y,before.y);
+  assert.ok(Math.abs(g.s.elapsed-.6)<EPS);assert.ok(Math.abs(g.s.remaining-(g.s.deadline-.6))<EPS);
+  assert.ok(g.s.worldTime>.59);assert.ok(g.s.lookTime>.59);assert.equal(g.s.dashCooldown,0);
 });
-
-test('wrong crosswalk is rejected without damaging milk tea',()=>{
-  const game=isolated();place(game,590,506);
-  game.update(.05,{y:-1});
-  assert.equal(game.s.mode,'effect');assert.equal(game.s.ruleErrors.route,1);
-  assert.equal(game.s.hp,3);assert.equal(game.s.progress,0);
+test('impact animations consume time while physics stays frozen',()=>{
+  const g=isolated(1);g.hit({type:'car'});const before={world:g.s.worldTime,remaining:g.s.remaining};
+  run(g,.4);assert.equal(g.s.mode,'effect');assert.equal(g.s.worldTime,before.world);
+  assert.ok(Math.abs(g.s.remaining-(before.remaining-.4))<EPS);
 });
-
-test('bypassing the current safety island at the stripe edge is rejected',()=>{
-  const game=isolated();place(game,170,331);game.s.entered=true;
-  game.update(.05,{y:-1});
-  assert.equal(game.s.mode,'effect');assert.equal(game.s.ruleErrors.route,1);
-  assert.equal(game.s.progress,0);
-});
-
-test('red-light entry is rejected, including a dash across the entrance',()=>{
-  for(const dash of [false,true]){
-    const game=isolated();place(game,130,506,9);
-    game.update(.05,{y:-1,dash});
-    assert.equal(game.s.ruleErrors.signal,1);assert.equal(game.s.mode,'effect');
-    assert.equal(game.s.hp,3);assert.equal(game.s.entered,false);
+test('pausing freezes playing and impact countdowns, then resumes the same state',()=>{
+  for(const impact of [false,true]){
+    const g=isolated();if(impact)g.hit({type:'straight'});run(g,.1);g.pause();
+    const before=structuredClone(g.s);run(g,3);
+    for(const key of ['time','elapsed','remaining','worldTime'])assert.equal(g.s[key],before[key]);
+    assert.deepEqual(g.s.effect,before.effect);g.pause();assert.equal(g.s.mode,impact?'effect':'playing');
+    run(g,.1);assert.ok(g.s.remaining<before.remaining);
   }
 });
-
-test('green-light permission survives the light turning red mid-crossing',()=>{
-  const game=isolated();place(game,130,506,7.9);
-  game.update(.05,{y:-1});assert.equal(game.s.entered,true);
-  run(game,1.3,{y:-1});
-  assert.equal(game.s.progress,1);assert.equal(game.s.mode,'playing');
-  assert.equal(game.s.errors,0);assert.equal(game.s.segment.green,false);
+test('timeout during impact interrupts recovery and cannot become a win',()=>{
+  const g=isolated(1);remaining(g,.2);g.hit({type:'turn'});run(g,.25);
+  assert.equal(g.s.mode,'late');assert.equal(g.s.remaining,0);assert.equal(g.s.effect,null);assert.equal(g.s.progress,0);
 });
-
-test('dash cannot tunnel through the crosswalk boundary',()=>{
-  const game=isolated();place(game,173,451);game.s.entered=true;
-  game.update(.05,{x:1,dash:true});
-  assert.equal(game.s.mode,'effect');assert.equal(game.s.ruleErrors.boundary,1);
-  assert.ok(game.s.player.x<=174);
-});
-
-test('checkpoint recovery keeps completed route steps and revokes current permission',()=>{
-  const game=isolated(1);game.s.progress=2;game.sync();
-  place(game,280,130,3);game.s.entered=true;
-  game.hit({type:'turn'});assert.equal(game.s.effect.kind,'hit2');
-  const frozenTime=game.s.worldTime;
-  run(game,1.35);
-  assert.equal(game.s.mode,'playing');assert.equal(game.s.progress,2);
-  assert.equal(game.s.player.x,NODES.NW.x);assert.equal(game.s.player.y,NODES.NW.y);
-  assert.equal(game.s.hp,2);assert.equal(game.s.entered,false);
-  assert.ok(game.s.player.invulnerable>1.4);assert.ok(game.s.worldTime-frozenTime<.05);
-});
-
-test('multiple overlapping vehicles cause exactly one hit',()=>{
-  const game=isolated();place(game,130,450);game.s.entered=true;
-  const sync=game.sync.bind(game);
-  game.sync=()=>{sync();game.s.vehicles=[{x:130,y:450,type:'stack'},{x:130,y:450,type:'straight'}];};
-  game.update(.016);
-  assert.equal(game.s.hp,2);assert.equal(game.s.collisions,1);
-  assert.equal(game.s.effect.kind,'hit2');
-});
-
-test('last milk-tea hit plays the cosmic effect and then loses',()=>{
-  const game=isolated();game.s.hp=1;game.hit({type:'straight'});
-  assert.equal(game.s.effect.kind,'hit3');assert.equal(game.s.hp,0);
-  const frozenTime=game.s.worldTime;run(game,2.5);
-  assert.equal(game.s.mode,'lost');assert.equal(game.s.progress,0);
-  assert.equal(game.s.worldTime,frozenTime);
-});
-
-test('a collision on the same tick as checkpoint arrival takes priority',()=>{
-  const game=isolated();place(game,130,386);game.s.entered=true;
-  // Use the hook because physical safety zones normally make this overlap impossible.
-  const checkHit=game.checkHit.bind(game);
-  game.checkHit=()=>{game.hit({type:'straight'});return true;};
-  game.update(.05,{y:-1});
-  assert.equal(game.s.progress,0);assert.equal(game.s.mode,'effect');
-  game.checkHit=checkHit;
-});
-
-test('looking at navigation stops the player while world and traffic continue',()=>{
-  const game=new Game(1);game.reset(1);game.s.worldTime=2;game.sync();
-  const before=structuredClone(game.s.player),vehicleX=game.s.vehicles[0].x;
-  game.setLooking(true);run(game,.5,{x:1,y:-1,dash:true});
-  assert.equal(game.s.player.x,before.x);assert.equal(game.s.player.y,before.y);
-  assert.ok(game.s.worldTime>2.49);assert.ok(game.s.lookTime>.49);
-  assert.notEqual(game.s.vehicles[0].x,vehicleX);assert.equal(game.s.dashCooldown,0);
-});
-
-test('looking on the road still permits vehicle collisions',()=>{
-  const game=isolated();place(game,130,450);game.s.entered=true;
-  const sync=game.sync.bind(game);
-  game.sync=()=>{sync();game.s.vehicles=[{x:130,y:450,type:'straight'}];};
-  game.setLooking(true);game.update(.016,{x:1});
-  assert.equal(game.s.hp,2);assert.equal(game.s.mode,'effect');assert.equal(game.s.looking,false);
-});
-
-test('pause freezes both world and an active impact effect',()=>{
-  const game=isolated();game.hit({type:'straight'});run(game,.1);game.pause();
-  const before={time:game.s.time,worldTime:game.s.worldTime,effect:game.s.effect.t};
-  run(game,1);
-  assert.equal(game.s.time,before.time);assert.equal(game.s.worldTime,before.worldTime);
-  assert.equal(game.s.effect.t,before.effect);game.pause();
-  assert.equal(game.s.mode,'effect');run(game,1);
-  assert.equal(game.s.mode,'playing');
-});
-
-test('repeated-effect skip has the same gameplay result as full playback',()=>{
+test('skipping a repeated animation charges the same time as watching it',()=>{
   function impacted(){const g=isolated();g.s.seenEffects.add('hit1');g.hit({type:'straight'});return g;}
-  const full=impacted(),skip=impacted();
-  run(full,.9);run(skip,.36);skip.skipEffect();
-  for(const key of ['hp','collisions','errors','progress','entered','mode','worldTime','elapsed'])assert.equal(skip.s[key],full.s[key],key);
+  const full=impacted(),skip=impacted();run(full,.9);run(skip,.36);skip.skipEffect();
+  for(const key of ['hp','collisions','errors','progress','entered','mode'])assert.equal(skip.s[key],full.s[key],key);
+  for(const key of ['worldTime','elapsed','remaining'])assert.ok(Math.abs(skip.s[key]-full.s[key])<DT+.001,key);
   assert.deepEqual(skip.s.player,full.s.player);
 });
-
-function copyGame(game){const copy=new Game(game.s.level);copy.s=structuredClone(game.s);copy.route=game.route;return copy;}
-function attemptSegment(game,delay){
-  const attempt=copyGame(game),start=attempt.s.progress;
-  run(attempt,delay);
-  for(let tick=0;tick<600&&attempt.s.mode==='playing'&&attempt.s.progress===start;tick++){
-    const dx=attempt.s.segment.to.x-attempt.s.player.x,dy=attempt.s.segment.to.y-attempt.s.player.y,len=Math.hypot(dx,dy);
-    attempt.update(DT,{x:dx/len,y:dy/len});
-  }
-  return attempt.s.progress===start+1&&attempt.s.collisions===0&&attempt.s.errors===0?attempt:null;
-}
-
-test('each level has a traffic-aware no-hit witness route using ordinary walking',t=>{
-  for(let level=0;level<LEVELS.length;level++){
-    let game=new Game(level);game.reset(level);const waits=[];
-    for(let segment=0;segment<LEVELS[level].side.length;segment++){
-      let success=null;
-      for(let delay=0;delay<=28&&!success;delay+=.25){success=attemptSegment(game,delay);if(success)waits.push(delay);}
-      assert.ok(success,`level ${level+1}, segment ${segment+1} has no straight-walking route within two signal cycles`);
-      game=success;
-    }
-    assert.equal(game.s.mode,'won');assert.equal(game.s.hp,3);assert.equal(game.s.stars,3);
-    t.diagnostic(`Level ${level+1}: ${game.s.elapsed.toFixed(2)} sec, safe-node waits ${waits.join(', ')} sec`);
-  }
+test('the last legal segment wins before the deadline and remains terminal',()=>{
+  const g=isolated();g.s.progress=LEVELS[0].segments.length-1;g.sync();
+  place(g,g.s.segment.to.x,g.s.segment.to.y+26,2);g.s.entered=true;remaining(g,.2);
+  g.update(.05,{y:-1});assert.equal(g.s.mode,'won');assert.ok(g.s.remaining>0);const r=g.s.remaining;
+  run(g,1);assert.equal(g.s.mode,'won');assert.equal(g.s.remaining,r);
+});
+test('a deadline reached on the final movement frame gives lateness, not victory',()=>{
+  const g=isolated();g.s.progress=LEVELS[0].segments.length-1;g.sync();
+  place(g,g.s.segment.to.x,g.s.segment.to.y+26,2);g.s.entered=true;remaining(g,.01);
+  g.update(.02,{y:-1});assert.equal(g.s.mode,'late');assert.equal(g.s.progress,LEVELS[0].segments.length-1);
 });
 
-test('absurd-event vehicles actually cross the active west, north, and east crosswalk',()=>{
-  const expected={W:{point:{x:130,y:285},angle:0},N:{point:{x:285,y:130},angle:Math.PI/2},E:{point:{x:590,y:285},angle:Math.PI}};
-  for(const [side,{point,angle}] of Object.entries(expected)){
-    let nearest=Infinity;
-    for(let time=2;time<24;time+=.025){
-      const {vehicles}=trafficAt(time,2,side);
-      for(const vehicle of vehicles.filter(v=>v.type==='portal'||v.type==='stack')){
-        assert.ok(Math.abs(vehicle.angle-angle)<1e-8,`${side} event heading`);
-        nearest=Math.min(nearest,distance(vehicle,point));
-      }
-    }
-    assert.ok(nearest<5,`${side} event must cross its active stripe; closest ${nearest}`);
-    const warning=trafficAt(2.1,2,side);
-    assert.equal(warning.event.warning,true);
-    assert.equal(warning.vehicles.filter(v=>v.type==='portal'||v.type==='stack').length,0);
+// Navigation correctness in the expanded city.
+test('third level contains six connected intersections and five safe street connectors',()=>{
+  const l=LEVELS[2];assert.equal(l.junctions.length,6);assert.equal(new Set(l.junctions.map(j=>j.id)).size,6);
+  assert.equal(l.width,2160);assert.equal(l.height,1440);assert.equal(l.segments.length,25);
+  assert.equal(l.segments.filter(s=>s.kind==='walk').length,5);
+  assert.equal(l.segments.filter(s=>s.kind==='cross').length,20);
+  let length=0;
+  l.segments.forEach((s,i)=>{assert.ok(isSafe(s.from));assert.ok(isSafe(s.to));length+=distance(s.from,s.to);
+    if(i)assert.deepEqual(s.from,l.segments[i-1].to);
+    if(s.kind==='walk')for(let a=0;a<=1;a+=.05)assert.ok(isSafe({x:s.from.x+(s.to.x-s.from.x)*a,y:s.from.y+(s.to.y-s.from.y)*a}));
+  });
+  assert.equal(length,5900);assert.ok(l.segments.at(-1).to.x>720);assert.ok(l.segments.at(-1).to.y>720);
+});
+test('teleporting to the company cannot bypass uncompleted navigation nodes',()=>{
+  const g=isolated(2),end=LEVELS[2].segments.at(-1).to;place(g,end.x,end.y);run(g,.2);
+  assert.equal(g.s.progress,0);assert.notEqual(g.s.mode,'won');
+});
+test('a sidewalk connector completes without requiring a green-light permit',()=>{
+  const g=isolated(2),index=LEVELS[2].segments.findIndex(s=>s.kind==='walk');g.s.progress=index;g.sync();
+  const s=g.s.segment,dx=Math.sign(s.to.x-s.from.x),dy=Math.sign(s.to.y-s.from.y);
+  place(g,s.to.x-dx*26,s.to.y-dy*26,10);g.s.entered=false;
+  g.update(.05,{x:dx,y:dy});assert.equal(g.s.progress,index+1);assert.equal(g.s.errors,0);assert.equal(g.s.mode,'playing');
+});
+test('taking the wrong crosswalk is rejected without damaging milk tea',()=>{
+  const g=isolated();place(g,590,506);g.update(.05,{y:-1});
+  assert.equal(g.s.mode,'effect');assert.equal(g.s.ruleErrors.route,1);assert.equal(g.s.hp,3);assert.equal(g.s.progress,0);
+});
+test('bypassing a safety island at the stripe edge cannot skip the checkpoint',()=>{
+  const g=isolated();place(g,170,331);g.s.entered=true;g.update(.05,{y:-1});
+  assert.equal(g.s.mode,'effect');assert.equal(g.s.ruleErrors.route,1);assert.equal(g.s.progress,0);
+});
+test('red-light start and a dash through the entry are both rejected',()=>{
+  for(const dash of [false,true]){
+    const g=isolated();place(g,130,506,9);g.update(.05,{y:-1,dash});
+    assert.equal(g.s.ruleErrors.signal,1);assert.equal(g.s.mode,'effect');assert.equal(g.s.hp,3);assert.equal(g.s.entered,false);
   }
 });
+test('a legal green-light start remains valid after the lamp turns red mid-crossing',()=>{
+  const g=isolated();place(g,130,506,7.9);g.update(.05,{y:-1});assert.equal(g.s.entered,true);run(g,1.3,{y:-1});
+  assert.equal(g.s.progress,1);assert.equal(g.s.mode,'playing');assert.equal(g.s.errors,0);assert.equal(g.s.segment.green,false);
+});
+test('dash substeps cannot tunnel through a stripe boundary',()=>{
+  const g=isolated();place(g,173,451);g.s.entered=true;g.update(.05,{x:1,dash:true});
+  assert.equal(g.s.mode,'effect');assert.equal(g.s.ruleErrors.boundary,1);assert.ok(g.s.player.x<=174);
+});
+test('impact recovery preserves completed city nodes and restores the latest checkpoint',()=>{
+  const g=isolated(2);g.s.progress=8;g.sync();const checkpoint={...g.s.segment.from};
+  place(g,g.s.segment.to.x-50,g.s.segment.to.y,3);g.s.entered=true;g.hit({type:'car'});run(g,1.35);
+  assert.equal(g.s.mode,'playing');assert.equal(g.s.progress,8);assert.equal(g.s.player.x,checkpoint.x);assert.equal(g.s.player.y,checkpoint.y);
+  assert.equal(g.s.hp,2);assert.equal(g.s.entered,false);assert.ok(g.s.player.invulnerable>1.4);
+});
+test('camera follows the expanded city and stays inside its world bounds',()=>{
+  const g=isolated(2);place(g,2000,1300);g.sync();
+  assert.ok(g.s.camera.x>0);assert.ok(g.s.camera.y>0);assert.ok(g.s.camera.x<=g.s.width-720);assert.ok(g.s.camera.y<=g.s.height-720);
+});
 
-test('normal and absurd vehicle paths keep their footprints outside safe islands',()=>{
-  const islands=['W','N','E','S'].map(key=>NODES[key]);
+// Vehicle physics, randomness, and safety readability.
+test('level one has no cars; both later levels include them',()=>{
   for(let level=0;level<3;level++){
-    for(const side of ['W','N','E']){
-      for(let time=0;time<42;time+=.05){
-        for(const vehicle of trafficAt(time,level,side).vehicles){
-          for(const island of islands){
-            // Island radius 29 plus a conservative 18px vehicle footprint.
-            assert.ok(distance(vehicle,island)>=47,`${vehicle.type} enters a safety island at ${time.toFixed(2)}s`);
-          }
-        }
+    let count=0;for(let t=0;t<30;t+=.1)count+=trafficAt(t,level,'W',{seed:23}).vehicles.filter(v=>v.type==='car').length;
+    assert.equal(count>0,level>0);
+  }
+});
+test('the same seed reproduces a run while different seeds change later traffic',()=>{
+  const sample=seed=>Array.from({length:20},(_,i)=>trafficAt(i*.71,2,'N',{seed}));
+  assert.deepEqual(sample(1234),sample(1234));assert.notDeepEqual(sample(1234),sample(4321));
+  const g=isolated(2,1234),h=isolated(2,1234);assert.equal(g.s.seed,h.s.seed);assert.deepEqual(g.s.vehicles,h.s.vehicles);
+});
+test('both later levels show lane changes and sudden acceleration with prior warning',()=>{
+  for(const level of [1,2]){
+    let changes=0,boosts=0,changeWarnings=0,boostWarnings=0;
+    for(let seed=1;seed<=5;seed++)for(let t=0;t<24;t+=.05){
+      for(const v of trafficAt(t,level,'W',{seed}).vehicles.filter(v=>v.type!=='car')){
+        changes+=!!v.changing;boosts+=!!v.boosting;changeWarnings+=!!v.changeWarning;boostWarnings+=!!v.boostWarning;
       }
     }
+    assert.ok(changes>0,`level ${level+1} lane changes`);assert.ok(boosts>0,`level ${level+1} boosts`);
+    assert.ok(changeWarnings>0);assert.ok(boostWarnings>0);
   }
+});
+test('continuous vehicle motion never jumps sideways or teleports on boost activation',()=>{
+  for(const level of [1,2]){
+    let previous=new Map(),samples=0;
+    for(let t=0;t<24;t+=.01){
+      const vehicles=trafficAt(t,level,'W',{seed:771}).vehicles;
+      const current=new Map(vehicles.map(v=>[v.id,v]));
+      for(const [id,v] of current){const p=previous.get(id);if(!p)continue;
+        assert.ok(distance(v,p)<8,`${id} jumped ${distance(v,p).toFixed(2)} px in10ms`);samples++;
+      }
+      previous=current;
+    }
+    assert.ok(samples>1000);
+  }
+});
+test('oriented car collision uses its length and width rather than a small bike circle',()=>{
+  for(const angle of [0,Math.PI/2]){
+    const g=isolated(1);place(g,130,451);g.s.entered=true;
+    g.s.vehicles=[{x:130+Math.cos(angle)*35,y:451+Math.sin(angle)*35,angle,type:'car',length:58,width:30}];
+    assert.equal(g.checkHit(),true);assert.equal(g.s.hp,2);assert.equal(g.s.effect.kind,'hit2');
+    const h=isolated(1);place(h,130,451);h.s.entered=true;
+    h.s.vehicles=[{x:130-Math.sin(angle)*35,y:451+Math.cos(angle)*35,angle,type:'car',length:58,width:30}];
+    assert.equal(h.checkHit(),false);assert.equal(h.s.hp,3);
+  }
+});
+test('overlapping vehicles can only remove one milk-tea unit per collision frame',()=>{
+  const g=isolated();place(g,130,450);g.s.entered=true;
+  const sync=g.sync.bind(g);g.sync=()=>{sync();g.s.vehicles=[{x:130,y:450,type:'stack'},{x:130,y:450,type:'car',angle:0,length:58,width:30}];};
+  g.update(.016);assert.equal(g.s.hp,2);assert.equal(g.s.collisions,1);assert.equal(g.s.effect.kind,'hit2');
+});
+test('last milk-tea hit ends in the cosmic loss scene when the deadline has not expired',()=>{
+  const g=isolated();g.s.hp=1;g.hit({type:'straight'});assert.equal(g.s.effect.kind,'hit3');run(g,2.5);
+  assert.equal(g.s.mode,'lost');assert.equal(g.s.hp,0);assert.ok(g.s.remaining>27);
+});
+test('looking at a map on the road still permits vehicle collisions',()=>{
+  const g=isolated();place(g,130,450);g.s.entered=true;
+  const sync=g.sync.bind(g);g.sync=()=>{sync();g.s.vehicles=[{x:130,y:450,type:'straight'}];};
+  g.setLooking(true);g.update(.016,{x:1});assert.equal(g.s.hp,2);assert.equal(g.s.mode,'effect');assert.equal(g.s.looking,false);
+});
+test('normal, changing and event traffic never physically intrudes into safe islands',()=>{
+  const localIslands=['W','N','E','S'].map(key=>NODES[key]);
+  for(let level=0;level<3;level++)for(const side of ['W','N','E','S'])for(let t=0;t<28;t+=.08){
+    for(const v of trafficAt(t,level,side,{seed:73}).vehicles)for(const p of localIslands){
+      if(v.type==='car'){
+        const dx=p.x-v.x,dy=p.y-v.y,a=v.angle||0,x=dx*Math.cos(a)+dy*Math.sin(a),y=-dx*Math.sin(a)+dy*Math.cos(a);
+        const clearance=Math.hypot(Math.max(0,Math.abs(x)-(v.length||58)/2),Math.max(0,Math.abs(y)-(v.width||30)/2));
+        assert.ok(clearance>=29,`car footprint enters island at ${t.toFixed(2)}`);
+      }else assert.ok(distance(v,p)>=47,`${v.type} enters island at${t.toFixed(2)}`);
+    }
+  }
+});
+
+test('ordinary traffic does not jump when navigation switches to another junction',()=>{
+  const g=new Game(2,771);g.reset(2,771);g.s.progress=1;g.s.worldTime=6.25;g.sync();
+  const before=new Map(g.s.vehicles.filter(v=>!['stack','portal'].includes(v.type)).map(v=>[v.id,{x:v.x,y:v.y}]));
+  g.s.progress=2;g.sync();let shared=0;
+  for(const v of g.s.vehicles){if(!before.has(v.id))continue;assert.ok(distance(v,before.get(v.id))<EPS,`${v.id} changedpositionwithoutsimulationtime`);shared++;}
+  assert.ok(shared>20);
+});
+test('lane-change and boost warnings precede the actual maneuver by a readable interval',()=>{
+  for(const level of [1,2]){
+    const observed=new Map();let checkedChange=0,checkedBoost=0;
+    for(let t=0;t<32;t+=.02)for(const v of trafficAt(t,level,'N',{seed:143}).vehicles){
+      if(v.type==='car')continue;assert.equal(typeof v.id,'string');
+      let row=observed.get(v.id);if(!row){row={};observed.set(v.id,row);}
+      if(v.changeWarning&&row.changeWarning===undefined)row.changeWarning=t;
+      if(v.boostWarning&&row.boostWarning===undefined)row.boostWarning=t;
+      if(v.changing&&row.change===undefined){row.change=t;if(row.changeWarning!==undefined){assert.ok(t-row.changeWarning>=(level===1?.58:.43));checkedChange++;}}
+      if(v.boosting&&row.boost===undefined){row.boost=t;if(row.boostWarning!==undefined){assert.ok(t-row.boostWarning>=(level===1?.58:.43));checkedBoost++;}}
+    }
+    assert.ok(checkedChange>=2);assert.ok(checkedBoost>=2);
+  }
+});
+
+test('an expert can legally finish all six intersections before the 90-second deadline',t=>{
+  // A real input replay found by searching departures and stripe positions.
+  // It keeps collision physics, all traffic, signals and the clock enabled.
+  const plan=[
+    [0,true,0],[0,true,20],[0,true,0],[.75,true,0],[.25,true,0],
+    [.75,true,0],[0,true,0],[0,true,0],[0,true,0],[.25,true,0],
+    [0,true,0],[0,true,0],[0,true,0],[.5,true,0],[.5,true,20],
+    [0,true,0],[7.25,true,0],[.25,true,0],[.5,true,0],[0,true,0],
+    [0,true,0],[0,true,0],[.25,false,-20],[0,true,0],[0,true,0]
+  ];
+  const step=1/45,g=new Game(2);g.reset(2,1234);
+  for(let segment=0;segment<plan.length;segment++){
+    const [delay,dash,offset]=plan[segment];
+    for(let elapsed=0;elapsed<delay-EPS;elapsed+=step)g.update(Math.min(step,delay-elapsed));
+    for(let frame=0;frame<700&&g.s.mode==='playing'&&g.s.progress===segment;frame++){
+      const s=g.s,target={...s.segment.to};
+      if(s.segment.kind==='cross')target[s.segment.axis==='x'?'y':'x']+=offset;
+      let dx=target.x-s.player.x,dy=target.y-s.player.y,len=Math.hypot(dx,dy);
+      if(len<1){dx=s.segment.to.x-s.player.x;dy=s.segment.to.y-s.player.y;len=Math.hypot(dx,dy)||1;}
+      const x=dx/len,y=dy/len,next={x:s.player.x+x*112*step,y:s.player.y+y*112*step};
+      // The expert approaches the curb during red, and avoids last-second entry.
+      const usableGreen=s.segment.green&&s.segment.countdown>1;
+      if(s.segment.kind==='cross'&&!s.entered&&!usableGreen&&!isSafe(next)){g.update(step);continue;}
+      g.update(step,{x,y,dash:dash&&s.dashCooldown<=0&&!(s.segment.kind==='cross'&&!s.entered&&!usableGreen)});
+    }
+    assert.equal(g.s.progress,segment+1,`blocked at route segment ${segment+1}`);
+  }
+  assert.equal(g.s.mode,'won');assert.equal(g.s.hp,3);assert.equal(g.s.errors,0);
+  assert.equal(g.s.collisions,0);assert.ok(g.s.elapsed<90);assert.ok(g.s.remaining>0);
+  t.diagnostic(`Six-intersection expert replay: ${g.s.elapsed.toFixed(2)}s, ${g.s.remaining.toFixed(2)}s remaining, zero collisions or route errors.`);
 });

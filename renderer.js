@@ -1,11 +1,19 @@
-// Canvas illustration layer. All gameplay coordinates use a 720 × 720 world.
+// Canvas illustration layer. The viewport is 720 × 720; the city can scroll.
 const INK = '#17382f';
 const PAPER = '#fff6db';
 const YELLOW = '#ffc933';
 const ORANGE = '#ff8051';
 const MINT = '#97d4ad';
 const TAU = Math.PI * 2;
-let background;
+const backgrounds = new Map();
+const SHOP_SETS = [
+  ['早餐研究所', '打工人包子', '修手机', '豆浆加满', '地铁便利店', '幸运超市'],
+  ['华强北商城', '数据烤鸡', '数码配件', '赛博奶茶', '通勤便利店', '芯片面馆'],
+  ['云朵百货', '好运花店', '好运药房', '发呆咖啡', '五金杂货', '今天有糖'],
+  ['人才公寓', '灵感面包', '白日梦书店', '焦虑轻食', '摸鱼超市', '四点半烧烤'],
+  ['科创广场', '边走边吃', '未来烤鸡', '加班拉面', '午高峰茶社', '福气士多'],
+  ['未来科技', '全勤奖银行', '打卡专卖店', '工资到账', '赶路便利店', '老板的咖啡']
+];
 
 function pathRound(c, x, y, w, h, r = 8) {
   r = Math.min(r, w / 2, h / 2);
@@ -109,7 +117,10 @@ function pedestrian(c, x, y, color = '#f1a173', scale = 1) {
   ellipse(c, -3, -27, 1, 1, INK); ellipse(c, 3, -27, 1, 1, INK);
   c.restore();
 }
-function staticScene(c) {
+function staticScene(c, junction = null) {
+  const city = !!junction;
+  const ordinal = junction?.ordinal ?? ({ A: 0, B: 1, C: 2, D: 3, E: 4, F: 5 }[junction?.id] ?? 0);
+  const shops = SHOP_SETS[ordinal % SHOP_SETS.length];
   c.fillStyle = '#e9dfbf'; c.fillRect(0, 0, 720, 720);
   // Crisp paving grid on the four safe corners.
   c.strokeStyle = '#c9c4a4'; c.lineWidth = 0.6;
@@ -157,15 +168,39 @@ function staticScene(c) {
     ellipse(c, x, y, 11, 11, '#b3cfa3', '#648e6c', 1.5);
     text(c, '＋', x, y, 16, '#426b55');
   }
-  // Buildings frame the action; sidewalks around the four route nodes stay clear.
-  building(c, 9, 14, 73, 151, '#8ebcae', '未来科技', 'tower');
-  building(c, 102, 10, 93, 65, '#e9ab73', '未来烤鸡');
-  building(c, 635, 12, 75, 145, '#ecb35a', '打工大厦', 'tower');
-  building(c, 524, 9, 94, 64, '#98c6aa', '未来科技');
-  building(c, 10, 559, 71, 150, '#e6a180', '深夜便利店');
-  building(c, 636, 557, 74, 151, '#a5bba4', '今日宜摸鱼', 'tower');
-  teaStand(c, 125, 657);
-  building(c, 527, 652, 91, 59, '#eeb84d', '早点下班');
+  // City connectors run through x/y=130 and 590. Shop footprints stay clear.
+  if (city) {
+    c.save(); c.setLineDash([7, 10]);
+    for (const z of [130, 590]) {
+      for (const [a, b] of [[0, 215], [505, 720]]) {
+        line(c, [[a, z], [b, z]], '#e7bd684d', 4);
+        line(c, [[z, a], [z, b]], '#e7bd684d', 4);
+      }
+    }
+    c.restore();
+    building(c, 13, 12, 89, 82, ['#8ebcae', '#b8a4c4', '#e4bb72'][ordinal % 3], shops[0], 'tower');
+    building(c, 146, 11, 57, 65, '#e9ab73', shops[1]);
+    building(c, 625, 12, 82, 81, ['#ecb35a', '#a3bfa4', '#b6b8d2'][ordinal % 3], shops[2]);
+    building(c, 524, 9, 81, 66, '#98c6aa', shops[3]);
+    building(c, 145, 628, 59, 80, '#e6a180', shops[4]);
+    building(c, 626, 628, 82, 79, '#a5bba4', shops[5], 'tower');
+    teaStand(c, 30, 653);
+    building(c, 527, 652, 80, 59, '#eeb84d', ordinal % 2 ? '小小文具店' : '早点下班');
+    box(c, 16, 161, 83, 25, '#fff6db', 6, INK, 1.6);
+    text(c, `${ordinal + 1} 号街区`, 57, 174, 11, INK);
+    c.save(); c.translate(360, 391);
+    text(c, junction.name || `第 ${ordinal + 1} 路口`, 0, 0, 18, '#dfe7c899');
+    text(c, junction.landmark || shops[0], 0, 27, 12, '#c8d6bf99'); c.restore();
+  } else {
+    building(c, 9, 14, 73, 151, '#8ebcae', '未来科技', 'tower');
+    building(c, 102, 10, 93, 65, '#e9ab73', '未来烤鸡');
+    building(c, 635, 12, 75, 145, '#ecb35a', '打工大厦', 'tower');
+    building(c, 524, 9, 94, 64, '#98c6aa', '未来科技');
+    building(c, 10, 559, 71, 150, '#e6a180', '深夜便利店');
+    building(c, 636, 557, 74, 151, '#a5bba4', '今日宜摸鱼', 'tower');
+    teaStand(c, 125, 657);
+    building(c, 527, 652, 91, 59, '#eeb84d', '早点下班');
+  }
   // Greenery and street furniture give the little city life.
   for (const [x, y, s] of [[179, 110, 0.65], [32, 190, 0.6], [675, 193, 0.62], [547, 103, 0.6], [34, 533, 0.65], [183, 639, 0.65], [677, 532, 0.65], [546, 635, 0.65]]) tree(c, x, y, s);
   planter(c, 156, 190); planter(c, 563, 190); planter(c, 156, 531); planter(c, 563, 531);
@@ -174,18 +209,20 @@ function staticScene(c) {
   // Non-player Shenzhen residents are immovably relaxed.
   pedestrian(c, 177, 69, '#e39e71', 0.75); pedestrian(c, 675, 182, '#9eb6df', 0.7);
   pedestrian(c, 181, 685, '#a8bb76', 0.78); cup(c, 190, 671, 0.65);
-  text(c, '深 圳', 361, 25, 15, '#cfdbc8', 'center', 800);
-  text(c, '打工人专用路口', 361, 701, 11, '#d5ddc8');
+  text(c, city ? junction.name || '深圳支路' : '深 圳', 361, 25, 15, '#cfdbc8', 'center', 800);
+  text(c, city ? '继续前行 · 留意导航' : '打工人专用路口', 361, 701, 11, '#d5ddc8');
   // Corner wayfinding painted onto the pavement.
   text(c, '西北', 129, 178, 11, '#758367'); text(c, '东北', 591, 178, 11, '#758367');
   text(c, '西南', 129, 549, 11, '#758367'); text(c, '东南', 591, 549, 11, '#758367');
 }
 
-function getBackground() {
-  if (background) return background;
-  background = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(720, 720) : document.createElement('canvas');
+function getBackground(junction = null) {
+  const key = junction ? `${junction.id || junction.name}-${junction.ox || 0}-${junction.oy || 0}` : 'single';
+  if (backgrounds.has(key)) return backgrounds.get(key);
+  const background = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(720, 720) : document.createElement('canvas');
   background.width = 720; background.height = 720;
-  staticScene(background.getContext('2d'));
+  staticScene(background.getContext('2d'), junction);
+  backgrounds.set(key, background);
   return background;
 }
 
@@ -269,6 +306,58 @@ function drawBike(c, v, time) {
     }
   }
 }
+function drawCar(c, v) {
+  const warm = v.color === 'orange' || String(v.id || '').length % 3 === 0;
+  const paint = warm ? '#f6b862' : '#a8d2d5';
+  const len = v.length || 58; const width = v.width || 30;
+  c.save(); c.translate(v.x, v.y); c.rotate(v.angle || 0);
+  ellipse(c, 0, 7, len * 0.56, width * 0.55, '#102d263d');
+  for (const xx of [-len * 0.3, len * 0.3]) {
+    box(c, xx - 6, -width / 2 - 2, 12, 5, '#243c33', 2, '#102d26', 1);
+    box(c, xx - 6, width / 2 - 3, 12, 5, '#243c33', 2, '#102d26', 1);
+  }
+  box(c, -len / 2, -width / 2, len, width, paint, 7, INK, 2.2);
+  box(c, -len * 0.22, -width * 0.43, len * 0.48, width * 0.86, '#e5f1dd', 6, INK, 1.7);
+  box(c, 4, -width * 0.32, 10, width * 0.64, '#577e79', 3, INK, 1);
+  box(c, -12, -width * 0.32, 8, width * 0.64, '#6f9990', 3, INK, 1);
+  line(c, [[-3, -width * 0.29], [-3, width * 0.29]], '#d9ebd7', 2);
+  for (const yy of [-width * 0.3, width * 0.3]) {
+    box(c, len / 2 - 4, yy - 3, 5, 6, '#fff7ba', 2, INK, 0.8);
+    box(c, -len / 2, yy - 3, 3, 6, '#f16f56', 1, INK, 0.8);
+  }
+  line(c, [[len / 2 - 10, -width * 0.23], [len / 2 - 10, width * 0.23]], '#d28f5655', 1);
+  if (warm) {
+    box(c, -5, -8, 10, 16, YELLOW, 2, INK, 0.9);
+    text(c, '的', 0, 0, 8, INK);
+  }
+  c.restore();
+}
+function dynamicCue(c, v, time) {
+  const a = v.angle || 0;
+  if (v.boosting) {
+    c.save(); c.translate(v.x, v.y); c.rotate(a);
+    for (const [yy, length] of [[-10, 22], [0, 34], [10, 18]]) {
+      line(c, [[-35, yy], [-35 - length, yy]], v.type === 'car' ? '#d2f4dfaa' : '#ffe9accc', 2.3);
+    }
+    c.restore();
+  }
+  if (v.changeWarning || v.changing) {
+    const horizontal = v.laneAxis ? v.laneAxis === 'x' : Math.abs(Math.cos(a)) > 0.7;
+    const target = Number.isFinite(v.laneTarget) ? v.laneTarget + (horizontal ? v.oy || 0 : v.ox || 0) : (horizontal ? v.y + 30 : v.x + 30);
+    const tx = horizontal ? v.x + Math.sign(Math.cos(a) || 1) * 35 : target;
+    const ty = horizontal ? target : v.y + Math.sign(Math.sin(a) || 1) * 35;
+    c.save(); c.globalAlpha = 0.65 + Math.sin(time * 12) * 0.25; c.setLineDash([5, 4]);
+    line(c, [[v.x, v.y], [tx, ty]], '#ffe5a0', 2.5); c.setLineDash([]);
+    arrow(c, tx, ty, Math.atan2(ty - v.y, tx - v.x), '#ffda65', 8);
+    c.restore();
+  }
+  if (v.boostWarning) {
+    const y = v.y - (v.type === 'car' ? 30 : 53);
+    c.save(); c.globalAlpha = 0.8 + Math.sin(time * 12) * 0.2;
+    ellipse(c, v.x, y, 9, 10, '#ffb278', INK, 1.5);
+    text(c, '!', v.x, y + 0.5, 15, INK, 'center', 900); c.restore();
+  }
+}
 function arrow(c, x, y, angle, color = '#cff1b0', size = 13) {
   c.save(); c.translate(x, y); c.rotate(angle);
   c.beginPath(); c.moveTo(size, 0); c.lineTo(-size * 0.5, -size * 0.7); c.lineTo(-size * 0.1, 0); c.lineTo(-size * 0.5, size * 0.7); c.closePath();
@@ -286,6 +375,14 @@ function segmentGuide(c, state) {
   for (let i = 0; i < 3; i++) line(c, [[target.x - 7 + i * 7, target.y - 7], [target.x - 7 + i * 7, target.y + 5]], '#a8dc8e44', 2);
   c.restore();
   // A physical signal and one local arrow avoid revealing the whole route on asphalt.
+  const dx = s.to.x - s.from.x; const dy = s.to.y - s.from.y;
+  const len = Math.hypot(dx, dy) || 1;
+  if (s.kind === 'walk' || s.side === 'walk') {
+    const xx = s.from.x + dx / len * 55; const yy = s.from.y + dy / len * 55;
+    ellipse(c, xx, yy, 15, 15, '#fff2c84d', '#98ba8d', 1.5);
+    arrow(c, xx, yy, Math.atan2(dy, dx), '#f2d37b', 10);
+    return;
+  }
   const sx = s.axis === 'y' ? s.from.x + 48 : s.from.x;
   const sy = s.axis === 'y' ? s.from.y - 14 : s.from.y + 48;
   const green = !!s.green;
@@ -293,8 +390,6 @@ function segmentGuide(c, state) {
   box(c, sx - 13, sy - 40, 26, 37, '#213e34', 7, '#fff2c7', 1.5);
   ellipse(c, sx, sy - 29, 6, 6, green ? '#8dea9f' : '#ff875e');
   text(c, Math.max(0, Math.ceil(s.countdown || 0)), sx, sy - 13, 10, green ? '#bcf7ba' : '#ffbd99');
-  const dx = s.to.x - s.from.x; const dy = s.to.y - s.from.y;
-  const len = Math.hypot(dx, dy) || 1;
   arrow(c, s.from.x + (dx / len) * 42, s.from.y + (dy / len) * 42, Math.atan2(dy, dx), green ? '#c1eaa6' : '#f3cc94', 10);
 }
 function portalGate(c, x, y, angle, time, warning = false, exit = false) {
@@ -324,9 +419,11 @@ function drawPortal(c, ev, time) {
   const a = ev.angle || 0;
   portalGate(c, x, y, a, time, ev.warning);
   if (!ev.warning) {
+    const ox = ev.ox ?? ev.junction?.ox ?? Math.floor(x / 720) * 720;
+    const oy = ev.oy ?? ev.junction?.oy ?? Math.floor(y / 720) * 720;
     const horizontal = Math.abs(Math.cos(a)) > 0.5;
-    const ex = horizontal ? (Math.cos(a) > 0 ? 678 : 42) : x;
-    const ey = horizontal ? y : (Math.sin(a) > 0 ? 678 : 42);
+    const ex = horizontal ? ox + (Math.cos(a) > 0 ? 678 : 42) : x;
+    const ey = horizontal ? y : oy + (Math.sin(a) > 0 ? 678 : 42);
     portalGate(c, ex, ey, a, time, false, true);
     // Keep the label upright even when the gate is vertical or faces left.
     text(c, '出口', ex + Math.sin(a) * 37, ey - Math.cos(a) * 37, 10, '#d7efd8');
@@ -334,31 +431,35 @@ function drawPortal(c, ev, time) {
 }
 function trafficWarnings(c, state) {
   const t = state.worldTime || 0;
+  const cam = state.camera || { x: 0, y: 0 };
   for (const v of state.vehicles || []) {
+    if (v.x < cam.x - 130 || v.x > cam.x + 850 || v.y < cam.y - 130 || v.y > cam.y + 850) continue;
     // An approaching vehicle is visible at the edge before its body enters.
     let x = v.x, y = v.y, edge = false;
-    if (v.x < 18 && v.x > -130 && Math.cos(v.angle || 0) > 0.6) { x = 20; edge = true; }
-    else if (v.x > 702 && v.x < 850 && Math.cos(v.angle || 0) < -0.6) { x = 700; edge = true; }
-    else if (v.y < 18 && v.y > -130 && Math.sin(v.angle || 0) > 0.6) { y = 20; edge = true; }
-    else if (v.y > 702 && v.y < 850 && Math.sin(v.angle || 0) < -0.6) { y = 700; edge = true; }
+    const vx = v.x - cam.x; const vy = v.y - cam.y;
+    if (vx < 18 && vx > -130 && Math.cos(v.angle || 0) > 0.6) { x = cam.x + 20; edge = true; }
+    else if (vx > 702 && vx < 850 && Math.cos(v.angle || 0) < -0.6) { x = cam.x + 700; edge = true; }
+    else if (vy < 18 && vy > -130 && Math.sin(v.angle || 0) > 0.6) { y = cam.y + 20; edge = true; }
+    else if (vy > 702 && vy < 850 && Math.sin(v.angle || 0) < -0.6) { y = cam.y + 700; edge = true; }
     if (edge) {
       c.save(); c.globalAlpha = 0.75 + Math.sin(t * 9) * 0.2;
       ellipse(c, x, y, 16, 16, '#ffd46d', INK, 1.8);
       arrow(c, x, y, v.angle || 0, '#fff4cf', 10); c.restore();
     }
-    if (v.type === 'turn' && v.y > 260 && v.x > 190 && v.x < 340) {
+    const ox = v.ox ?? v.junction?.ox ?? 0; const oy = v.oy ?? v.junction?.oy ?? 0;
+    if (v.type === 'turn' && v.y - oy > 260 && v.x - ox > 190 && v.x - ox < 340) {
       c.save(); c.setLineDash([6, 6]);
-      c.beginPath(); c.moveTo(v.x + 25, v.y); c.quadraticCurveTo(420, 290, 430, 194);
+      c.beginPath(); c.moveTo(v.x + 25, v.y); c.quadraticCurveTo(ox + 420, oy + 290, ox + 430, oy + 194);
       c.strokeStyle = '#ffc18c'; c.lineWidth = 3; c.stroke(); c.restore();
-      arrow(c, 431, 194, -Math.PI / 2, '#ffc18c', 10);
+      arrow(c, ox + 431, oy + 194, -Math.PI / 2, '#ffc18c', 10);
     }
     if (v.type === 'lost' && v.starting) {
       arrow(c, v.x - 42, v.y, v.angle || 0, '#ffc97c', 13);
       star(c, v.x + 6, v.y - 47, 7, '#ffd777', t);
     }
   }
-  const ev = state.event;
-  if (ev?.type === 'stack' && ev.warning) {
+  for (const ev of state.events || (state.event ? [state.event] : [])) {
+    if (ev?.type !== 'stack' || !ev.warning) continue;
     const x = ev.x ?? 42, y = ev.y ?? 285, a = ev.angle || 0;
     c.save(); c.translate(x, y); c.rotate(a); c.setLineDash([5, 5]);
     line(c, [[0, -28], [0, 28]], '#ffd46d', 4); c.setLineDash([]);
@@ -486,27 +587,115 @@ function drawEffect(c, state) {
   }
 }
 
+function companyMarker(c, state) {
+  if (state.level !== 2) return;
+  const office = (state.junctions || []).find(j => String(j.id).toUpperCase() === 'F');
+  const goal = Number.isFinite(state.goal?.x) && Number.isFinite(state.goal?.y) ? state.goal : (office ? { x: office.ox + 130, y: office.oy + 130 } : null);
+  if (!goal) return;
+  const t = state.worldTime || 0;
+  ellipse(c, goal.x, goal.y, 30 + Math.sin(t * 3) * 2, 18, '#fbd94d35', '#d99c29', 2);
+  c.save(); c.translate(goal.x + 39, goal.y - 11);
+  line(c, [[0, 18], [0, -55]], INK, 3);
+  box(c, 0, -55, 56, 29, '#ffd657', 4, INK, 2);
+  text(c, '公司', 27, -40, 16, INK, 'center', 900);
+  c.restore();
+  box(c, goal.x - 47, goal.y + 33, 116, 27, '#fff5cc', 5, INK, 1.8);
+  text(c, '未来科技 · 打卡处', goal.x + 11, goal.y + 47, 11, INK);
+}
+
+function drawBoss(c, state) {
+  const time = state.time || 0;
+  const active = !state.reducedMotion;
+  c.save();
+  c.fillStyle = '#f4e4bd'; c.fillRect(0, 0, 720, 720);
+  // Radiating stationery-coloured lines make the office feel like a boss battle.
+  for (let i = 0; i < 20; i++) {
+    const a = i * TAU / 20;
+    line(c, [[360 + Math.cos(a) * 150, 210 + Math.sin(a) * 150], [360 + Math.cos(a) * 590, 210 + Math.sin(a) * 590]], i % 2 ? '#edba8f44' : '#ffca7770', 16);
+  }
+  box(c, 64, 26, 592, 78, '#fff8e8', 16, INK, 4);
+  c.beginPath(); c.moveTo(451, 103); c.lineTo(431, 123); c.lineTo(407, 103); c.fillStyle = '#fff8e8'; c.fill();
+  line(c, [[451, 103], [431, 123], [407, 103]], INK, 3);
+  const quote = String(state.bossQuote || '公司就在对面，你怎么绕到月球去了？');
+  const chars = Array.from(quote); const lines = [];
+  for (let i = 0; i < chars.length && lines.length < 2; i += 22) lines.push(chars.slice(i, i + 22).join(''));
+  lines.forEach((str, i) => text(c, str, 360, lines.length === 1 ? 64 : 51 + i * 28, 25, '#8d3729', 'center', 900));
+  // The actual time clock always reads nine. The employee is always the problem.
+  ellipse(c, 581, 196, 49, 49, '#fff9e7', INK, 4);
+  for (let i = 0; i < 12; i++) {
+    const a = i * TAU / 12;
+    line(c, [[581 + Math.cos(a) * 37, 196 + Math.sin(a) * 37], [581 + Math.cos(a) * 41, 196 + Math.sin(a) * 41]], INK, 2);
+  }
+  line(c, [[581, 196], [555, 196]], INK, 4); line(c, [[581, 196], [581, 162]], INK, 3);
+  text(c, '09:00', 581, 258, 17, INK);
+  // Big red-headed boss, raised fists and a tie that has lost its patience.
+  box(c, 288, 270, 144, 116, '#fff4d9', 24, INK, 4);
+  c.beginPath(); c.moveTo(331, 277); c.lineTo(360, 304); c.lineTo(389, 277); c.fillStyle = '#d6e1ce'; c.fill();
+  c.beginPath(); c.moveTo(360, 300); c.lineTo(375, 330); c.lineTo(360, 368); c.lineTo(346, 330); c.closePath(); c.fillStyle = '#e16a47'; c.fill();
+  c.strokeStyle = INK; c.lineWidth = 3; c.stroke();
+  const shake = active ? Math.sin(time * 12) * 2 : 0;
+  c.save(); c.translate(shake, 0);
+  line(c, [[295, 299], [251, 269], [228, 235]], '#fff4d9', 28);
+  line(c, [[425, 299], [469, 269], [492, 235]], '#fff4d9', 28);
+  ellipse(c, 225, 226, 23, 23, '#edaf83', INK, 3); ellipse(c, 494, 226, 23, 23, '#edaf83', INK, 3);
+  for (const x of [214, 225, 236, 483, 494, 505]) line(c, [[x, 213], [x, 226]], '#9e6046', 1.5);
+  ellipse(c, 360, 202, 77, 78, '#e8ab81', INK, 4);
+  ellipse(c, 288, 208, 12, 18, '#e5a178', INK, 2); ellipse(c, 432, 208, 12, 18, '#e5a178', INK, 2);
+  c.beginPath(); c.moveTo(287, 166); c.bezierCurveTo(278, 108, 333, 109, 361, 118); c.bezierCurveTo(394, 103, 443, 130, 433, 175);
+  c.lineTo(417, 159); c.lineTo(397, 155); c.lineTo(378, 163); c.lineTo(355, 145); c.lineTo(330, 161); c.lineTo(307, 152); c.closePath();
+  c.fillStyle = '#273d32'; c.fill(); c.strokeStyle = INK; c.lineWidth = 3; c.stroke();
+  line(c, [[311, 179], [339, 188]], INK, 7); line(c, [[382, 188], [410, 179]], INK, 7);
+  ellipse(c, 328, 200, 5, 7, INK); ellipse(c, 393, 200, 5, 7, INK);
+  line(c, [[355, 206], [350, 219], [364, 219]], '#a6674a', 3);
+  const mouth = active ? 14 + Math.sin(time * 13) * 5 : 14;
+  ellipse(c, 360, 243, 25, mouth, '#683c30', INK, 3);
+  box(c, 343, 234, 34, 6, '#fff5d8', 2, null, 0);
+  line(c, [[300, 215], [309, 212]], '#d9795b', 4); line(c, [[412, 213], [421, 216]], '#d9795b', 4);
+  star(c, 444, 147, 17, '#f16e44', 0.3); star(c, 276, 157, 12, YELLOW, -0.2);
+  c.restore();
+  box(c, 144, 349, 432, 74, '#cb945f', 12, INK, 4);
+  box(c, 147, 346, 426, 13, '#f1c38a', 5, INK, 2);
+  box(c, 279, 365, 162, 38, '#fff2c8', 5, INK, 2);
+  text(c, '全勤奖回收处', 360, 384, 20, INK, 'center', 900);
+  box(c, 165, 304, 70, 47, '#62867d', 6, INK, 3);
+  box(c, 171, 310, 58, 33, '#e0eccf', 3, INK, 1.5); text(c, '迟到 +1', 200, 327, 12, '#a74c35');
+  line(c, [[200, 351], [200, 359]], INK, 5);
+  cup(c, 530, 326, 1.1, -0.12, true);
+  c.restore();
+}
+
 export function render(ctx, state) {
   ctx.save();
-  ctx.drawImage(getBackground(), 0, 0, 720, 720);
+  ctx.beginPath(); ctx.rect(0, 0, 720, 720); ctx.clip();
+  if (state.mode === 'late') {
+    drawBoss(ctx, state); ctx.restore(); return;
+  }
+  const camera = state.camera || { x: 0, y: 0 };
+  const city = (state.width || 720) > 720 || (state.height || 720) > 720;
+  const junctions = city && state.junctions?.length ? state.junctions : [{ ox: 0, oy: 0 }];
+  ctx.fillStyle = '#e9dfbf'; ctx.fillRect(0, 0, 720, 720);
+  ctx.save(); ctx.translate(-camera.x, -camera.y);
+  for (const junction of junctions) {
+    const x = junction.ox || 0; const y = junction.oy || 0;
+    if (x > camera.x + 720 || x + 720 < camera.x || y > camera.y + 720 || y + 720 < camera.y) continue;
+    ctx.drawImage(getBackground(city ? junction : null), x, y, 720, 720);
+  }
   const t = state.worldTime || 0;
   const time = state.time || t;
-  // A small construction strip supports the final level's detour.
-  if (state.level === 2) {
-    ctx.save(); ctx.translate(360, 590); ctx.rotate(-0.06);
-    box(ctx, -62, -17, 124, 34, '#ffcb56', 6, INK, 2);
-    for (let i = -52; i < 60; i += 22) { line(ctx, [[i, -11], [i + 12, 11]], '#263f32', 5); }
-    box(ctx, -47, -38, 94, 24, PAPER, 4, INK, 1.5); text(ctx, '施工 请绕行', 0, -26, 11, INK); ctx.restore();
-  }
+  companyMarker(ctx, state);
   segmentGuide(ctx, state);
-  drawPortal(ctx, state.event, time);
+  for (const event of state.events || (state.event ? [state.event] : [])) drawPortal(ctx, event, time);
   trafficWarnings(ctx, state);
   // Render by logical foot position so pedestrians and scooters layer naturally.
-  const actors = (state.vehicles || []).map(v => ({ y: v.y, kind: 'bike', v }));
+  const actors = (state.vehicles || []).filter(v => v.x > camera.x - 120 && v.x < camera.x + 840 && v.y > camera.y - 100 && v.y < camera.y + 850).map(v => ({ y: v.y, kind: 'vehicle', v }));
   if (!state.effect && state.player) actors.push({ y: state.player.y, kind: 'hero' });
   actors.sort((a, b) => a.y - b.y);
   for (const actor of actors) {
-    if (actor.kind === 'bike') drawBike(ctx, actor.v, t);
+    if (actor.kind === 'vehicle') {
+      if (actor.v.type === 'car') drawCar(ctx, actor.v);
+      else drawBike(ctx, actor.v, t);
+      dynamicCue(ctx, actor.v, time);
+    }
     else {
       const p = state.player; const inv = p.invulnerable > 0;
       const alpha = inv && Math.floor(time * 9) % 2 ? 0.4 : 1;
@@ -517,7 +706,12 @@ export function render(ctx, state) {
       }
     }
   }
-  drawEffect(ctx, state);
+  ctx.restore();
+  // Cinematics are viewport effects; their origin follows the camera transform once.
+  if (state.effect) {
+    const effect = { ...state.effect, x: (state.effect.x ?? state.player.x) - camera.x, y: (state.effect.y ?? state.player.y) - camera.y };
+    drawEffect(ctx, { ...state, player: { ...state.player, x: state.player.x - camera.x, y: state.player.y - camera.y }, effect });
+  }
   // Soft inner ink border makes the scene read like a comic panel.
   pathRound(ctx, 1.5, 1.5, 717, 717, 14); ctx.strokeStyle = '#17382f40'; ctx.lineWidth = 3; ctx.stroke();
   ctx.restore();

@@ -342,3 +342,30 @@ kbd{font-size:11px}
   #progress-label{font-size:10px}
   .footer{display:none}
 }
+
+/* V2: deadline pressure and the boss's office. */
+#timer.urgent{color:#ff9779;text-shadow:0 0 12px #ef6f4828}
+.hud-time{min-width:56px}
+.demo-tag{white-space:nowrap}
+.dash-btn{background:#d8dfcb}
+.dash-btn .dash-fill{background:var(--yellow);opacity:1}
+.game-overlay.late{align-items:flex-end;background:transparent;backdrop-filter:none;padding:12px}
+.game-overlay.late .overlay-card{max-width:390px;padding:13px 19px 12px;border-color:#602e25;box-shadow:5px 5px 0 #602e25;background:#fff6e4}
+.game-overlay.late .overlay-kicker{background:#ff9470;font-size:11px}
+.game-overlay.late #overlay-title{font-size:25px;margin:7px 0 5px}
+.game-overlay.late #overlay-copy{font-size:13px;line-height:1.5;margin-bottom:7px}
+.game-overlay.late .overlay-stats{font-size:12px;padding:5px;margin-bottom:8px;background:#ffe9d4}
+.game-overlay.late .overlay-footnote{display:none}
+.game-overlay.late .secondary-btn{margin-top:5px}
+@media(max-width:700px){
+  .game-overlay.late{padding:6px}
+  .game-overlay.late .overlay-card{padding:7px 11px 6px;border-radius:10px;max-width:280px;box-shadow:3px 3px 0 #602e25}
+  .game-overlay.late .overlay-kicker{font-size:8px;padding:3px 5px}
+  .game-overlay.late #overlay-title{font-size:19px;margin:3px 0}
+  .game-overlay.late #overlay-copy{font-size:10px;margin-bottom:3px}
+  .game-overlay.late .overlay-stats{font-size:10px;padding:3px;margin-bottom:5px}
+  .game-overlay.late .primary-btn{min-height:35px;font-size:12px}
+  .game-overlay.late .secondary-btn{font-size:10px;min-height:19px;padding:2px;margin-top:3px}
+  .hud-time{min-width:42px}
+  .toast{max-height:3.8em;overflow:hidden}
+}

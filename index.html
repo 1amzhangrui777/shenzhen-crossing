@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#17382f">
-  <meta name="description" content="一边看导航，一边在外卖车流里找空隙。三关离谱的深圳过马路生存小游戏。">
+  <meta name="description" content="一边看导航，一边在外卖车流里找空隙。限时赶打卡，六路口大地图，电动车变道加速与小汽车混行。">
   <title>深圳，过个马路 · 路口生存实录</title>
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2.2">
 </head>
 <body>
   <div class="app-shell">
@@ -15,7 +15,7 @@
         <span class="wordmark-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M8 11h16l-2 17H10L8 11Z" fill="#ffdb45" stroke="currentColor" stroke-width="2.5"/><path d="M6 11h20M18 11l3-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="14" cy="21" r="1.5" fill="currentColor"/><circle cx="19" cy="24" r="1.5" fill="currentColor"/><circle cx="13" cy="25" r="1.5" fill="currentColor"/></svg></span>
         <span>路口生存实录<span class="wordmark-en">SHENZHEN CROSSING</span></span>
       </a>
-      <span class="demo-tag">可玩 DEMO</span>
+      <span class="demo-tag">通勤地狱 V2</span>
       <div class="top-actions">
         <button id="sound-btn" class="icon-btn" type="button" title="切换声音" aria-label="切换声音">声音 <span>开</span></button>
         <button id="motion-btn" class="icon-btn motion-btn" type="button" title="减弱震屏与旋转" aria-label="切换低动态效果">低动态 <span>关</span></button>
@@ -28,15 +28,15 @@
         <div class="brand-block">
           <div class="eyebrow"><span class="tiny-crosswalk" aria-hidden="true"></span> 今日通勤难度：离谱</div>
           <h1>深圳，<br>过个马路<span class="title-dot">。</span></h1>
-          <p class="brand-description">公司只有一条马路远，<br>人生还有亿点点绕。</p>
-          <div class="sticker">人没到，奶茶先到。</div>
+          <p class="brand-description">六个路口，一杯奶茶。<br>老板已经开始看表。</p>
+          <div class="sticker">打卡倒计时，人生加速中。</div>
         </div>
 
         <nav class="level-list" aria-label="选择关卡">
           <p class="rail-label">试玩版 · 三关自由选择</p>
-          <button class="level-btn active" type="button" data-level="0"><span class="level-number">01</span><span class="level-name">公司就在对面<small>先活着过去</small></span><span class="level-mark" aria-hidden="true">●</span></button>
-          <button class="level-btn" type="button" data-level="1"><span class="level-number">02</span><span class="level-name">请在街角右转<small>方向比努力重要</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
-          <button class="level-btn" type="button" data-level="2"><span class="level-number">03</span><span class="level-name">重新规划人生<small>欢迎来到折叠路口</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
+          <button class="level-btn active" type="button" data-level="0"><span class="level-number">01</span><span class="level-name">公司就在对面<small>30 秒 · 热身</small></span><span class="level-mark" aria-hidden="true">●</span></button>
+          <button class="level-btn" type="button" data-level="1"><span class="level-number">02</span><span class="level-name">请在街角右转<small>45 秒 · 变道与汽车</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
+          <button class="level-btn" type="button" data-level="2"><span class="level-number">03</span><span class="level-name">六路口通勤地狱<small>90 秒 · 极难挑战</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
         </nav>
 
         <div class="rules-note">
@@ -51,12 +51,12 @@
         <div class="game-hud">
           <div class="hud-level"><span class="hud-caption">当前任务</span><strong id="level-title">公司就在对面</strong></div>
           <div class="hud-milk"><span class="hud-caption">奶茶完整度</span><div id="milk" aria-label="奶茶完整度 3 格">🧋🧋🧋</div></div>
-          <div class="hud-time"><span class="hud-caption">步行耗时</span><strong id="timer">00:00</strong></div>
+          <div class="hud-time"><span class="hud-caption">距离迟到</span><strong id="timer">00:30</strong></div>
         </div>
 
         <div id="board-wrap" class="board-wrap">
           <canvas id="game" width="720" height="720" tabindex="0" aria-label="深圳十字路口。使用方向键或 WASD 移动，空格冲刺，按住 E 查看导航。"></canvas>
-          <div class="board-badge"><span aria-hidden="true">✦</span> 深 圳 · 午 高 峰</div>
+          <div class="board-badge"><span aria-hidden="true">✦</span> <span id="scene-label">深圳 · 上班高峰</span></div>
           <div id="overlay" class="game-overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
             <div id="overlay-card" class="overlay-card">
               <span id="overlay-kicker" class="overlay-kicker">深圳生存实录</span>
@@ -80,11 +80,13 @@
                 <p><strong>电脑</strong>　WASD / 方向键移动，空格冲刺，按住 E 看导航。</p>
                 <p><strong>手机</strong>　左侧摇杆移动，右侧按钮冲刺，按住导航查看地图。</p>
                 <p><strong>正确过街</strong>　按导航顺序，绿灯起步，沿斑马线走。安全岛会保存进度。</p>
+                <p><strong>倒计时</strong>　看导航和撞飞都会消耗时间。没按时到公司，老板亲自训话。</p>
+                <p><strong>变道加速</strong>　看车辆闪灯、虚线箭头和感叹号，小汽车也要躲。</p>
                 <p><strong>看导航时</strong>　你会停下，电动车可不会。站在安全区再慢慢研究。</p>
               </div>
               <button id="primary-btn" class="primary-btn" type="button">开始过马路</button>
               <button id="secondary-btn" class="secondary-btn" type="button">怎么玩</button>
-              <span class="overlay-footnote">3 格奶茶 · 按路线走 · 撞飞算工伤吗</span>
+              <span class="overlay-footnote">3 格奶茶 · 按路线走 · 迟到老板骂</span>
             </div>
           </div>
         </div>
@@ -108,16 +110,16 @@
           <div class="phone-heading"><strong>民间导航<span>™</span></strong><span class="gps-chip">GPS 在线</span></div>
           <div class="phone-body">
             <div class="nav-map-wrap"><canvas id="nav-map" width="220" height="220" aria-label="导航路线图"></canvas><span class="map-north">N</span></div>
-            <div class="phone-directions"><span class="phone-caption">下一步</span><strong id="nav-step">向北过街</strong><span id="nav-destination" class="nav-destination">目的地：未来科技</span></div>
+            <div class="phone-directions"><span class="phone-caption" id="nav-context">下一步</span><strong id="nav-step">向北过街</strong><span id="nav-destination" class="nav-destination">目的地：未来科技</span></div>
           </div>
           <div class="phone-bottom"><span class="route-dot"></span> 路线保真，人生不保。</div>
         </div>
         <div class="right-comment"><span class="comment-asterisk">✳</span><p>看导航时你会停下。<br><strong>外卖车不会。</strong></p><span class="comment-line" aria-hidden="true"></span></div>
-        <div class="survival-tip"><span class="rail-label">路口生存小贴士</span><p>安全岛是你的存档点。<br>奶茶是你的生命值。<br>公司是你的……算了。</p></div>
+        <div class="survival-tip"><span class="rail-label">路口生存小贴士</span><p>安全岛保存路线。<br>奶茶只有三格。<br>第三关有六个路口，<br>老板只给九十秒。</p></div>
       </aside>
     </main>
-    <footer class="footer"><span>无需下载 · 三关试玩</span><span>被撞飞也别忘了看导航。</span><span class="footer-stamp">深圳限定精神状态</span></footer>
+    <footer class="footer"><span>无需下载 · 六路口地狱已上线</span><span>被撞飞也别忘了看导航。</span><span class="footer-stamp">深圳限定精神状态</span></footer>
   </div>
-  <script type="module" src="./game.js"></script>
+  <script type="module" src="./game.js?v=2.2"></script>
 </body>
 </html>
