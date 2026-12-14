@@ -315,3 +315,15 @@ test('lessons suppress countdown alarms and impact audio has a valid dramatic la
     const count=c.scheduled.length;audio.cue(kind);assert.equal(c.scheduled.length-count,plan.length);
   }
 });
+
+test('the start screen plays BGM after an explicit unlock, without starting the game',()=>{
+  const c=mockContext(),audio=new AudioDirector({contextFactory:()=>c}),s={...soundState(),mode:'ready'};
+  audio.update(s);assert.equal(c.scheduled.length,0);
+  audio.unlock();audio.update(s);assert.ok(c.scheduled.length>=3);
+  assert.equal(s.mode,'ready');assert.deepEqual(audio.events,[]);
+});
+test('an interrupted audio context can resume, and a closed context is recreated',()=>{
+  let created=0;const audio=new AudioDirector({contextFactory:()=>{created++;return mockContext();}});
+  audio.unlock();audio.ctx.state='interrupted';audio.unlock();assert.equal(audio.ctx.state,'running');assert.equal(created,1);
+  audio.ctx.state='closed';audio.unlock();assert.equal(audio.ctx.state,'running');assert.equal(created,2);
+});

@@ -25,24 +25,25 @@ export function cuePlan(kind){
 export class AudioDirector{
   constructor({contextFactory,enabled=true,music=true}={}){
     this.factory=contextFactory||(()=>new (globalThis.AudioContext||globalThis.webkitAudioContext)());
-    this.enabled=enabled;this.musicEnabled=music;this.ctx=null;this.voices=new Set();this.events=[];this.reset();
+    this.enabled=enabled;this.musicEnabled=music;this.lastError=null;this.ctx=null;this.voices=new Set();this.events=[];this.reset();
   }
   reset(){this.nextNoteAt=null;this.beat=0;this.musicWasActive=false;this.lastRed=null;this.counted=new Set();this.duckUntil=0;}
   unlock(){
     if(!this.enabled)return;
     try{
-      if(!this.ctx){
+      if(!this.ctx||this.ctx.state==='closed'){
         const c=this.ctx=this.factory();this.master=c.createGain();this.master.gain.value=.72;
-        this.bgm=c.createGain();this.fx=c.createGain();this.bgm.gain.value=.5;this.fx.gain.value=.85;
+        this.bgm=c.createGain();this.fx=c.createGain();this.bgm.gain.value=.65;this.fx.gain.value=.85;
         this.bgm.connect(this.master);this.fx.connect(this.master);
         if(c.createDynamicsCompressor){const comp=c.createDynamicsCompressor();comp.threshold.value=-16;comp.ratio.value=6;comp.attack.value=.006;comp.release.value=.18;this.master.connect(comp);comp.connect(c.destination);}
         else this.master.connect(c.destination);
       }
-      if(this.ctx.state==='suspended')this.ctx.resume()?.catch?.(()=>{});
-    }catch{this.ctx=null;}
+      this.lastError=null;
+      if(['suspended','interrupted'].includes(this.ctx.state))this.ctx.resume()?.catch?.(error=>{this.lastError=error?.message||'需要再次点击开启音乐';});
+    }catch(error){this.lastError=error?.message||'无法启动声音';this.ctx=null;}
   }
   setEnabled(value){this.enabled=!!value;if(this.master)this.master.gain.value=this.enabled?.72:0;if(!this.enabled){this.stopVoices();this.nextNoteAt=null;}else this.unlock();}
-  setMusic(value){this.musicEnabled=!!value;this.nextNoteAt=null;if(this.bgm)this.bgm.gain.value=value?.5:0;}
+  setMusic(value){this.musicEnabled=!!value;this.nextNoteAt=null;if(this.bgm)this.bgm.gain.value=value?.65:0;}
   stopVoices(){for(const voice of this.voices){try{voice.stop();}catch{}}this.voices.clear();}
   schedule(spec,channel='fx',absoluteTime=null){
     const c=this.ctx;if(!this.enabled||!c||c.state!=='running')return;
@@ -67,10 +68,10 @@ export class AudioDirector{
   }
   update(s,learning=false){
     const c=this.ctx;if(!c||c.state!=='running'||!this.enabled)return;
-    const active=s.mode==='playing'&&!learning,musicActive=s.mode==='playing';
+    const active=s.mode==='playing'&&!learning,musicActive=['ready','playing'].includes(s.mode);
     const urgent=s.remaining>0&&s.remaining<=10;
     const duck=s.mode==='effect'||c.currentTime<this.duckUntil||urgent||learning;
-    this.bgm.gain.setTargetAtTime(this.musicEnabled?(musicActive?(duck?.18:.5):0):0,c.currentTime,.05);
+    this.bgm.gain.setTargetAtTime(this.musicEnabled?(musicActive?(learning?.35:duck?.22:.65):0):0,c.currentTime,.05);
     if(musicActive&&this.musicEnabled){
       if(!this.musicWasActive||this.nextNoteAt===null||this.nextNoteAt<c.currentTime-.2)this.nextNoteAt=c.currentTime+.035;
       const pulse=60/112/2;
@@ -86,8 +87,8 @@ export class AudioDirector{
   musicStep(beat,when){
     const notes=[72,76,79,76,74,0,72,0,69,72,76,72,71,0,69,0,65,69,72,69,67,0,65,0,67,71,74,76,74,71,67,0];
     const roots=[48,45,41,43],root=roots[Math.floor((beat%32)/8)],melody=notes[beat%32];
-    if(melody)this.schedule({freq:midi(melody),duration:.19,volume:.085,type:'triangle'},'bgm',when);
-    if(beat%2===0)this.schedule({freq:midi(root+(beat%4?7:0)),duration:.21,volume:.11,type:'triangle'},'bgm',when);
+    if(melody)this.schedule({freq:midi(melody),duration:.19,volume:.12,type:'triangle'},'bgm',when);
+    if(beat%2===0)this.schedule({freq:midi(root+(beat%4?7:0)),duration:.21,volume:.13,type:'triangle'},'bgm',when);
     if(beat%4===0)this.schedule({freq:105,to:42,duration:.12,volume:.11,type:'sine'},'bgm',when);
     if(beat%4===2)this.schedule({type:'noise',duration:.045,volume:.027},'bgm',when);
   }

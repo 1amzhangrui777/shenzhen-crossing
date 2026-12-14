@@ -1,6 +1,6 @@
-import {Game, LEVELS, NODES, isSafe} from './engine.js?v=3';
-import {render} from './renderer.js?v=3';
-import {AudioDirector, EducationDirector} from './experience.js?v=3';
+import {Game, LEVELS, NODES, isSafe} from './engine.js?v=3.1';
+import {render} from './renderer.js?v=3.1';
+import {AudioDirector, EducationDirector} from './experience.js?v=3.1';
 
 const $=id=>document.getElementById(id);
 const game=new Game(0),ctx=$('game').getContext('2d'),navCtx=$('nav-map').getContext('2d');
@@ -31,7 +31,7 @@ function syncGuide(s){
   }
   if(!visible){box.dataset.lesson='';document.querySelectorAll('.guide-target').forEach(el=>el.classList.remove('guide-target'));}
 }
-function dismissGuide(){lessons.dismiss(game.state.elapsed);store.educationSeen=[...lessons.seen];save();clearInputs();lessons.update(game.state,{safe:isSafe(game.state.player)});syncGuide(game.state);$('game').focus({preventScroll:true});}
+function dismissGuide(){prepareAudio();lessons.dismiss(game.state.elapsed);store.educationSeen=[...lessons.seen];save();clearInputs();lessons.update(game.state,{safe:isSafe(game.state.player)});syncGuide(game.state);$('game').focus({preventScroll:true});}
 $('guide-done').addEventListener('click',dismissGuide);
 $('reset-guide-btn').addEventListener('click',()=>{lessons.reset();store.educationSeen=[];save();start(Math.min(game.state.level,1));});
 
@@ -40,12 +40,13 @@ function start(level=game.state.level){
   $('help-panel').hidden=true;updateUI();$('game').focus({preventScroll:true});
 }
 function togglePause(){
+  prepareAudio();
   if(game.state.mode==='ready')return;
   game.pause();clearInputs();lastMode='';updateUI();
 }
 function primary(){
   const s=game.state;
-  if(s.mode==='paused'){togglePause();return;}
+  if(s.mode==='paused'){prepareAudio();togglePause();return;}
   if(s.mode==='won'&&s.level<2){start(s.level+1);return;}
   start(s.level);
 }
@@ -59,7 +60,7 @@ $('primary-btn').addEventListener('click',primary);$('secondary-btn').addEventLi
 $('pause-btn').addEventListener('click',togglePause);
 document.querySelectorAll('.level-btn').forEach(button=>button.addEventListener('click',()=>start(Number(button.dataset.level))));
 $('sound-btn').addEventListener('click',()=>{sound=!sound;store.sound=sound;soundtrack.setEnabled(sound);save();prepareAudio();updateUI();});
-$('music-btn').addEventListener('click',()=>{musicEnabled=!musicEnabled;store.music=musicEnabled;soundtrack.setMusic(musicEnabled);save();prepareAudio();updateUI();});
+$('music-btn').addEventListener('click',()=>{musicEnabled=!(soundtrack.ctx?.state==='running'&&musicEnabled);store.music=musicEnabled;soundtrack.setMusic(musicEnabled);save();prepareAudio();updateUI();});
 $('motion-btn').addEventListener('click',()=>{reducedMotion=!reducedMotion;game.state.reducedMotion=reducedMotion;store.reducedMotion=reducedMotion;save();updateUI();});
 document.addEventListener('keydown',e=>{
   if(['Enter','Space'].includes(e.code)&&e.target.closest?.('button,a,input,select,textarea'))return;
@@ -73,6 +74,7 @@ document.addEventListener('keydown',e=>{
   if(e.code==='Space'&&s.mode==='ready'){primary();return;}
   if(e.code==='KeyR'&&['playing','lost','won','late'].includes(s.mode)){start();return;}
   if(s.mode!=='playing')return;
+  prepareAudio();
   keys.add(e.code);if(e.code==='Space')dashPending=true;
 });
 document.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyE')releaseLook();});
@@ -129,7 +131,7 @@ function updateUI(){
   $('dash-btn').classList.toggle('cooling',s.dashCooldown>0);
   $('dash-btn').setAttribute('aria-label',s.dashCooldown>0?'冲刺冷却中':'冲刺');
   $('sound-btn').textContent=sound?'声音 开':'声音 关';$('sound-btn').setAttribute('aria-pressed',String(sound));
-  $('music-btn').textContent=musicEnabled?'音乐 开':'音乐 关';$('music-btn').disabled=!sound;$('music-btn').setAttribute('aria-pressed',String(musicEnabled&&sound));
+  $('music-btn').textContent=sound&&(!soundtrack.ctx||soundtrack.ctx.state!=='running')?'开启音乐':musicEnabled?'音乐 开':'音乐 关';$('music-btn').disabled=!sound;$('music-btn').setAttribute('aria-pressed',String(musicEnabled&&sound));
   $('motion-btn').textContent=reducedMotion?'低动态 开':'低动态 关';$('motion-btn').setAttribute('aria-pressed',String(reducedMotion));
   document.body.classList.toggle('looking',s.looking);
   document.body.classList.toggle('in-game',s.mode==='playing'||s.mode==='effect');
