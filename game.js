@@ -1,42 +1,42 @@
-import {Game, LEVELS, NODES} from './engine.js?v=2.2';
-import {render} from './renderer.js?v=2.2';
+import {Game, LEVELS, NODES, isSafe} from './engine.js?v=3';
+import {render} from './renderer.js?v=3';
+import {AudioDirector, EducationDirector} from './experience.js?v=3';
 
 const $=id=>document.getElementById(id);
 const game=new Game(0),ctx=$('game').getContext('2d'),navCtx=$('nav-map').getContext('2d');
 let keys=new Set(),joystick={x:0,y:0},dashPending=false,lookPointer=false,lastMode='',lastLooking=false;
-let sound=true,reducedMotion=false,store={records:{},sound:true,reducedMotion:false},lastEffect=null,lastStep=0,lastWarningSecond=-1;
-try{store={...store,...JSON.parse(localStorage.getItem('sz-crossing-v2')||'{}')};sound=store.sound;reducedMotion=store.reducedMotion;}catch{}
-function save(){try{localStorage.setItem('sz-crossing-v2',JSON.stringify(store));}catch{}}
+let sound=true,musicEnabled=true,reducedMotion=false,store={records:{},sound:true,music:true,reducedMotion:false,educationSeen:[]},lastEffect=null,lastStep=0;
+try{
+  const saved=localStorage.getItem('sz-crossing-v3');
+  if(saved)store={...store,...JSON.parse(saved)};
+  else {const previous=JSON.parse(localStorage.getItem('sz-crossing-v2')||'{}');store={...store,...previous,records:{...(previous.records||{})},educationSeen:[]};delete store.records[2];}
+  sound=store.sound;musicEnabled=store.music!==false;reducedMotion=store.reducedMotion;
+}catch{}
+function save(){try{localStorage.setItem('sz-crossing-v3',JSON.stringify(store));}catch{}}
 function clearInputs(){keys.clear();joystick={x:0,y:0};dashPending=false;lookPointer=false;$('stick').style.transform='translate(0px,0px)';game.setLooking(false);}
 
-let audio=null,lastBeat=-1;
-function prepareAudio(){if(!sound)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();}catch{}}
-function note(freq,duration=.08,volume=.04,type='square',delay=0){
-  if(!sound||!audio||audio.state!=='running')return;
-  const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+delay;
-  osc.type=type;osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(volume,t);gain.gain.exponentialRampToValueAtTime(.001,t+duration);
-  osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+duration);
-}
-function playCue(kind){
-  if(kind==='hit3'){[440,330,220,110].forEach((f,i)=>note(f,.16,.05,'sawtooth',i*.11));}
-  else if(kind==='hit1'||kind==='hit2'){note(105,.18,.07,'sawtooth');note(680,.13,.025,'triangle',.1);}
-  else if(kind==='rule'){note(220,.12,.04);note(165,.15,.04,'square',.14);}
-  else if(kind==='win'){[523,659,784,1047].forEach((f,i)=>note(f,.2,.04,'triangle',i*.1));}
-  else if(kind==='checkpoint'){note(659,.1,.03,'triangle');note(880,.12,.03,'triangle',.09);}
-  else if(kind==='dash'){note(780,.06,.02,'triangle');}
-  else if(kind==='late'){[392,311,247,196,147].forEach((f,i)=>note(f,.22,.045,'sawtooth',i*.13));}
-}
-function music(s){
-  if(s.mode!=='playing'||!sound)return;
-  const beat=Math.floor(s.worldTime/.42);
-  if(beat!==lastBeat){lastBeat=beat;const melody=[262,0,330,392,0,330,294,0,262,330,440,392,330,0,294,0];
-    if(melody[beat%16])note(melody[beat%16],.09,.009,'triangle');
-    if(beat%4===0)note([131,131,175,196][Math.floor(beat/4)%4],.17,.012,'triangle');
+const soundtrack=new AudioDirector({enabled:sound,music:musicEnabled});
+const lessons=new EducationDirector(Array.isArray(store.educationSeen)?store.educationSeen:[]);
+function prepareAudio(){soundtrack.unlock();}
+function playCue(kind){soundtrack.cue(kind);}
+function syncGuide(s){
+  const visible=!!lessons.active&&s.mode==='playing',box=$('guide-bubble');box.hidden=!visible;
+  document.body.classList.toggle('learning',visible);
+  if(visible&&box.dataset.lesson!==lessons.active.id){
+    clearInputs();box.dataset.lesson=lessons.active.id;
+    $('guide-title').textContent=lessons.active.title;$('guide-copy').textContent=lessons.active.copy;
+    $('guide-done').textContent=['move','dash'].includes(lessons.active.id)?'知道了，下一条':'知道了，继续';
+    document.querySelectorAll('.guide-target').forEach(el=>el.classList.remove('guide-target'));
+    for(const id of lessons.active.targets)$(id)?.classList.add('guide-target');
   }
+  if(!visible){box.dataset.lesson='';document.querySelectorAll('.guide-target').forEach(el=>el.classList.remove('guide-target'));}
 }
+function dismissGuide(){lessons.dismiss(game.state.elapsed);store.educationSeen=[...lessons.seen];save();clearInputs();lessons.update(game.state,{safe:isSafe(game.state.player)});syncGuide(game.state);$('game').focus({preventScroll:true});}
+$('guide-done').addEventListener('click',dismissGuide);
+$('reset-guide-btn').addEventListener('click',()=>{lessons.reset();store.educationSeen=[];save();start(Math.min(game.state.level,1));});
 
 function start(level=game.state.level){
-  prepareAudio();game.reset(level);game.state.reducedMotion=reducedMotion;clearInputs();lastMode='';lastEffect=null;lastStep=0;lastBeat=-1;lastWarningSecond=-1;
+  prepareAudio();game.reset(level);game.state.reducedMotion=reducedMotion;clearInputs();lastMode='';lastEffect=null;lastStep=0;soundtrack.reset();lessons.begin();playCue('checkpoint');
   $('help-panel').hidden=true;updateUI();$('game').focus({preventScroll:true});
 }
 function togglePause(){
@@ -58,12 +58,14 @@ function secondary(){
 $('primary-btn').addEventListener('click',primary);$('secondary-btn').addEventListener('click',secondary);
 $('pause-btn').addEventListener('click',togglePause);
 document.querySelectorAll('.level-btn').forEach(button=>button.addEventListener('click',()=>start(Number(button.dataset.level))));
-$('sound-btn').addEventListener('click',()=>{sound=!sound;store.sound=sound;save();prepareAudio();updateUI();});
+$('sound-btn').addEventListener('click',()=>{sound=!sound;store.sound=sound;soundtrack.setEnabled(sound);save();prepareAudio();updateUI();});
+$('music-btn').addEventListener('click',()=>{musicEnabled=!musicEnabled;store.music=musicEnabled;soundtrack.setMusic(musicEnabled);save();prepareAudio();updateUI();});
 $('motion-btn').addEventListener('click',()=>{reducedMotion=!reducedMotion;game.state.reducedMotion=reducedMotion;store.reducedMotion=reducedMotion;save();updateUI();});
 document.addEventListener('keydown',e=>{
   if(['Enter','Space'].includes(e.code)&&e.target.closest?.('button,a,input,select,textarea'))return;
   if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE'].includes(e.code))e.preventDefault();
   if(e.repeat)return;
+  if(lessons.active&&game.state.mode==='playing'){if(['Enter','Space','Escape'].includes(e.code)){e.preventDefault();dismissGuide();}return;}
   if(e.code==='Escape'||e.code==='KeyP'){togglePause();return;}
   const s=game.state;
   if(s.mode==='effect'){game.skipEffect();return;}
@@ -107,9 +109,11 @@ function updateUI(){
   $('progress-label').textContent=`路线 ${Math.min(s.progress,data.side.length)}/${data.side.length}`;
   $('timer').textContent=formatTime(Math.ceil(s.remaining??data.deadline??30));
   $('timer').classList.toggle('urgent',(s.remaining??30)<=10);
+  $('timer').classList.toggle('last-three',s.remaining>0&&s.remaining<=3);
   $('timer').setAttribute('aria-label',`距离迟到还有 ${Math.ceil(s.remaining??30)} 秒`);
-  $('milk').innerHTML=Array.from({length:3},(_,i)=>`<span class="milk-cup ${i<s.hp?'full':'empty'}" aria-hidden="true">${i<s.hp?'🧋':'·'}</span>`).join('');
-  $('milk').setAttribute('aria-label',`奶茶完整度 ${s.hp} 格，共3格`);
+  $('milk').innerHTML=Array.from({length:s.maxHp||3},(_,i)=>`<span class="milk-cup ${i<s.hp?'full':'empty'}" aria-hidden="true">${i<s.hp?'🧋':'·'}</span>`).join('');
+  $('milk').setAttribute('aria-label',`奶茶完整度 ${s.hp} 格，共${s.maxHp||3}格`);
+  document.querySelector('.hud-milk .hud-caption').textContent=s.level===2?'一撞就下班':'奶茶完整度';
   $('signal-label').textContent=seg.kind==='walk'?'沿人行道前往下个路口':`${seg.green?'绿灯可起步':'红灯请稍等'} · ${seg.countdown}s`;
   $('signal-label').classList.toggle('is-red',seg.kind!=='walk'&&!seg.green);
   const direction=seg.to.x>seg.from.x?'向东':seg.to.x<seg.from.x?'向西':seg.to.y>seg.from.y?'向南':'向北';
@@ -118,16 +122,18 @@ function updateUI(){
   $('nav-context').textContent=s.activeJunction?`${s.activeJunction.id} · ${s.activeJunction.name}`:'下一步';
   $('scene-label').textContent=s.level===2?`深圳 · ${s.activeJunction?.name||'六路口通勤地狱'}`:'深圳 · 上班高峰';
   const message=s.noticeTime>0?s.notice:s.event?.warning?(s.event.type==='portal'?'前方传送门开启，注意路面箭头。':'检测到立体配送，请给叠罗汉让个位。'):s.level>0?'变道看闪灯，加速看感叹号；小汽车也会穿过斑马线。':'30 秒内按导航到公司，迟到就要听老板训话。';
-  $('toast').textContent=message===data.brief&&s.level===2?'6 个路口 · 25 段路线 · 90 秒打卡，变道加速看预警。':message;
+  $('toast').textContent=message===data.brief&&s.level===2?'6 个路口 · 25 段路线 · 85 秒 · 单命挑战，撞一次就下班。':message;
   $('toast').title=message;
   $('toast').classList.toggle('impact',s.mode==='effect');
   $('dash-fill').style.transform=`scaleX(${1-s.dashCooldown/2.5})`;
   $('dash-btn').classList.toggle('cooling',s.dashCooldown>0);
   $('dash-btn').setAttribute('aria-label',s.dashCooldown>0?'冲刺冷却中':'冲刺');
   $('sound-btn').textContent=sound?'声音 开':'声音 关';$('sound-btn').setAttribute('aria-pressed',String(sound));
+  $('music-btn').textContent=musicEnabled?'音乐 开':'音乐 关';$('music-btn').disabled=!sound;$('music-btn').setAttribute('aria-pressed',String(musicEnabled&&sound));
   $('motion-btn').textContent=reducedMotion?'低动态 开':'低动态 关';$('motion-btn').setAttribute('aria-pressed',String(reducedMotion));
   document.body.classList.toggle('looking',s.looking);
   document.body.classList.toggle('in-game',s.mode==='playing'||s.mode==='effect');
+  document.body.classList.toggle('low-motion',reducedMotion);
   document.querySelectorAll('.level-btn').forEach((button,i)=>{button.disabled=false;button.classList.toggle('active',i===s.level);button.setAttribute('aria-pressed',String(i===s.level));const record=store.records?.[i];button.title=record?`最佳 ${record.stars} 星 · ${formatTime(record.time)}`:'试玩关卡，可直接选择';});
   $('pause-btn').disabled=['ready','won','lost','late'].includes(s.mode);
   $('overlay').classList.toggle('late',s.mode==='late');
@@ -142,8 +148,8 @@ function updateUI(){
       document.querySelector('.cover-art').hidden=s.mode!=='ready';
       $('secondary-btn').hidden=false;
       if(s.mode==='ready'){
-        $('overlay-kicker').textContent='通勤地狱 v2 · 老板在等你';$('overlay-title').textContent='迟到就别解释。';
-        $('overlay-copy').textContent=`第 ${s.level+1} 关限时 ${data.deadline??30} 秒。${s.level===2?'六个路口，25 段导航，小汽车和骑手一起发疯。':'一边看导航，一边躲车，按正确路线到公司。'}`;
+        $('overlay-kicker').textContent='路口生存课 v3 · 声音已就位';$('overlay-title').textContent='迟到就别解释。';
+        $('overlay-copy').textContent=`第 ${s.level+1} 关限时 ${data.deadline??30} 秒。${s.level===2?'六个路口，只有一格奶茶。撞一次就下班，85 秒内必须到公司。':'一边看导航，一边躲车，按正确路线到公司。'}`;
         $('primary-btn').textContent='开始赶打卡';$('secondary-btn').textContent='怎么玩';
       }else if(s.mode==='paused'){
         $('overlay-kicker').textContent='先喘口气';$('overlay-title').textContent='路口已暂停';$('overlay-copy').textContent='奶茶、红绿灯和骑手都在等你。按 Esc 或点下面继续。';
@@ -211,13 +217,13 @@ function frame(now){
   const y=(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0)+joystick.y;
   const dash=dashPending;dashPending=false;
   if(dash&&s.mode==='playing'&&s.dashCooldown<=0&&!s.looking)playCue('dash');
-  game.update(dt,{x,y,dash});s.reducedMotion=reducedMotion;
+  lessons.update(s,{safe:isSafe(s.player)});
+  if(!lessons.active)game.update(dt,{x,y,dash});
+  else if(s.mode==='paused')game.update(dt);
+  lessons.update(s,{safe:isSafe(s.player)});syncGuide(s);s.reducedMotion=reducedMotion;
   if(s.progress!==lastStep){if(s.progress>lastStep&&s.mode!=='won')playCue('checkpoint');lastStep=s.progress;}
   if(s.mode!==lastMode)updateUI();
   hud+=dt;if(hud>.08){hud=0;updateUI();drawNavigation();}
-  if(s.mode==='playing'&&s.remaining>0&&s.remaining<=10){
-    const second=Math.ceil(s.remaining);if(second!==lastWarningSecond){lastWarningSecond=second;note(880,.055,.025,'triangle');}
-  }
-  render(ctx,s);music(s);requestAnimationFrame(frame);
+  render(ctx,s);soundtrack.update(s,!!lessons.active&&s.mode==='playing');requestAnimationFrame(frame);
 }
 updateUI();drawNavigation();requestAnimationFrame(frame);

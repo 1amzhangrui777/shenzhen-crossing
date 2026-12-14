@@ -32,7 +32,7 @@ function routeSegments(route,junctions){
 export const LEVELS=[
   {title:'公司就在对面',subtitle:'30秒，先保住奶茶。',destination:'西北 · 未来科技',route:['SW','W','NW'],deadline:30,width:720,height:720,junctions:[SINGLE_JUNCTION],end:'公司入口：请走另一侧。',brief:'30秒内沿西侧斑马线向北。绿灯起步，安全岛可以看导航。'},
   {title:'请在街角右转',subtitle:'45秒，骑手开始自由发挥。',destination:'东北 · 未来科技正门',route:['SW','W','NW','N','NE'],deadline:45,width:720,height:720,junctions:[SINGLE_JUNCTION],end:'恭喜抵达。您的工位在另外一栋。',brief:'45秒内先向北，再向东。电动车会变道和加速，还有小汽车；先看预警，再找空隙。'},
-  {title:'六个路口的人生',subtitle:'90秒，跨过6个路口去打卡。',destination:'科技园路 · 未来科技打卡处',route:longRoute,deadline:90,width:2160,height:1440,junctions:CITY_JUNCTIONS,end:'打卡机温馨提示：今天居家办公。',brief:'90秒内穿过6个相连路口。沿导航经过奶茶街、便利店、烤鸡巷和地铁口，最后到公司；第三关是地狱难度。'}
+  {title:'单命六路口地狱',subtitle:'85秒，一撞就下班。',destination:'科技园路 · 未来科技打卡处',route:longRoute,deadline:85,width:2160,height:1440,junctions:CITY_JUNCTIONS,end:'打卡机温馨提示：今天居家办公。',brief:'85秒内穿过6个相连路口，只有一格奶茶，撞一次就失败。沿导航经过奶茶街、便利店、烤鸡巷和地铁口，最后到公司；第三关是地狱难度。'}
 ];
 for(const level of LEVELS){level.segments=routeSegments(level.route,level.junctions);level.side=level.segments.map(s=>s.side);level.routeLength=level.segments.reduce((sum,s)=>sum+distance(s.from,s.to),0);}
 function localPoint(p){return{x:mod(p.x,TILE),y:mod(p.y,TILE)};}
@@ -84,7 +84,7 @@ export function vehicleHits(vehicle,point,playerRadius=10){if(vehicle.type==='ca
 function freshSeed(){return(Math.floor(Math.random()*4294967296)^Date.now())>>>0;}
 export class Game{
   constructor(level=0,seed){this.reset(level,seed);this.s.mode='ready';}
-  reset(level=0,seed){level=clamp(level,0,2);const data=LEVELS[level];this.s={mode:'playing',level,seed:seed===undefined?freshSeed():seed>>>0,progress:0,time:0,worldTime:0,elapsed:0,deadline:data.deadline,remaining:data.deadline,width:data.width,height:data.height,junctions:data.junctions,camera:{x:0,y:0},activeJunction:data.junctions[0],hp:3,collisions:0,errors:0,ruleErrors:{route:0,signal:0,boundary:0},lookTime:0,looking:false,reducedMotion:false,player:{...NODES[data.route[0]],angle:-Math.PI/2,invulnerable:0,moving:false},effect:null,event:null,vehicles:[],segment:null,entered:false,dashCooldown:0,dashRemaining:0,dashVector:{x:0,y:-1},seenEffects:new Set(),notice:data.brief,noticeTime:5,stars:0,failReason:null,bossQuote:'',visitedJunctions:1};this.beforePause=null;this.route=data.route;this.sync();return this.s;}
+  reset(level=0,seed){level=clamp(level,0,2);const data=LEVELS[level];this.s={mode:'playing',level,seed:seed===undefined?freshSeed():seed>>>0,progress:0,time:0,worldTime:0,elapsed:0,deadline:data.deadline,remaining:data.deadline,width:data.width,height:data.height,junctions:data.junctions,camera:{x:0,y:0},activeJunction:data.junctions[0],maxHp:level===2?1:3,hp:level===2?1:3,collisions:0,errors:0,ruleErrors:{route:0,signal:0,boundary:0},lookTime:0,looking:false,reducedMotion:false,player:{...NODES[data.route[0]],angle:-Math.PI/2,invulnerable:0,moving:false},effect:null,event:null,vehicles:[],segment:null,entered:false,dashCooldown:0,dashRemaining:0,dashVector:{x:0,y:-1},seenEffects:new Set(),notice:data.brief,noticeTime:5,stars:0,failReason:null,bossQuote:'',visitedJunctions:1};this.beforePause=null;this.route=data.route;this.sync();return this.s;}
   get state(){return this.s;}
   sync(){
     const s=this.s,data=LEVELS[s.level],index=Math.min(s.progress,data.segments.length-1),segment=data.segments[index],j=segment.junction,phase=s.level===2?data.junctions.indexOf(j)*1.1:0;

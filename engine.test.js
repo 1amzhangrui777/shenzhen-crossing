@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {Game, LEVELS, NODES, signalAt, isSafe, trafficAt, distance} from './engine.js';
+import {createHash} from 'node:crypto';
+import {AudioDirector,EducationDirector,cuePlan} from './experience.js';
 
 const DT=1/60, EPS=1e-7;
 function isolated(level=0,seed=2718){
@@ -110,10 +112,10 @@ test('dash substeps cannot tunnel through a stripe boundary',()=>{
   const g=isolated();place(g,173,451);g.s.entered=true;g.update(.05,{x:1,dash:true});
   assert.equal(g.s.mode,'effect');assert.equal(g.s.ruleErrors.boundary,1);assert.ok(g.s.player.x<=174);
 });
-test('impact recovery preserves completed city nodes and restores the latest checkpoint',()=>{
-  const g=isolated(2);g.s.progress=8;g.sync();const checkpoint={...g.s.segment.from};
+test('impact recovery in level two preserves its checkpoint',()=>{
+  const g=isolated(1);g.s.progress=2;g.sync();const checkpoint={...g.s.segment.from};
   place(g,g.s.segment.to.x-50,g.s.segment.to.y,3);g.s.entered=true;g.hit({type:'car'});run(g,1.35);
-  assert.equal(g.s.mode,'playing');assert.equal(g.s.progress,8);assert.equal(g.s.player.x,checkpoint.x);assert.equal(g.s.player.y,checkpoint.y);
+  assert.equal(g.s.mode,'playing');assert.equal(g.s.progress,2);assert.equal(g.s.player.x,checkpoint.x);assert.equal(g.s.player.y,checkpoint.y);
   assert.equal(g.s.hp,2);assert.equal(g.s.entered,false);assert.ok(g.s.player.invulnerable>1.4);
 });
 test('camera follows the expanded city and stays inside its world bounds',()=>{
@@ -218,7 +220,7 @@ test('lane-change and boost warnings precede the actual maneuver by a readable i
   }
 });
 
-test('an expert can legally finish all six intersections before the 90-second deadline',t=>{
+test('an expert can legally finish all six intersections before the 85-second single-life deadline',t=>{
   // A real input replay found by searching departures and stripe positions.
   // It keeps collision physics, all traffic, signals and the clock enabled.
   const plan=[
@@ -245,7 +247,71 @@ test('an expert can legally finish all six intersections before the 90-second de
     }
     assert.equal(g.s.progress,segment+1,`blocked at route segment ${segment+1}`);
   }
-  assert.equal(g.s.mode,'won');assert.equal(g.s.hp,3);assert.equal(g.s.errors,0);
-  assert.equal(g.s.collisions,0);assert.ok(g.s.elapsed<90);assert.ok(g.s.remaining>0);
+  assert.equal(g.s.mode,'won');assert.equal(g.s.hp,1);assert.equal(g.s.errors,0);
+  assert.equal(g.s.collisions,0);assert.ok(g.s.elapsed<85);assert.ok(g.s.remaining>0);
   t.diagnostic(`Six-intersection expert replay: ${g.s.elapsed.toFixed(2)}s, ${g.s.remaining.toFixed(2)}s remaining, zero collisions or route errors.`);
+});
+
+test('the first two levels retain their V2 traffic, timing and three-hit allowance',()=>{
+  const expected=['f45447fac78355bedb43613b02a857ac53e3b2e2979e2c79d2ba31b4a4633d42','6be480fa79254be31929f5f3a13c6b5d73c140057c0a48ba0c2b22b2c98f161a'];
+  for(const level of[0,1]){
+    const frames=[];for(const seed of[1,42,1234])for(let t=0;t<28;t+=.25)for(const side of['W','N'])frames.push(trafficAt(t,level,side,{seed}));
+    assert.equal(createHash('sha256').update(JSON.stringify(frames)).digest('hex'),expected[level]);
+    const g=isolated(level);assert.equal(g.s.maxHp,3);assert.equal(g.s.hp,3);assert.equal(g.s.deadline,[30,45][level]);
+    g.hit({type:'straight'});run(g,1);assert.equal(g.s.mode,'playing');assert.equal(g.s.hp,2);
+  }
+});
+test('third level is single-life and any hit is terminal while route corrections keep its checkpoint',()=>{
+  const g=isolated(2);assert.equal(g.s.deadline,85);assert.equal(g.s.hp,1);assert.equal(g.s.maxHp,1);
+  g.s.progress=8;g.sync();g.rule('route','走错路');run(g,.6);assert.equal(g.s.mode,'playing');assert.equal(g.s.progress,8);assert.equal(g.s.hp,1);
+  g.s.player.invulnerable=0;g.hit({type:'car'});assert.equal(g.s.effect.kind,'hit3');run(g,2.5);assert.equal(g.s.mode,'lost');assert.equal(g.s.hp,0);
+});
+
+test('intro lessons explain controls once and are not shown in the hard level',()=>{
+  const lessons=new EducationDirector(),g=isolated();
+  for(const id of['move','dash','navigation']){assert.equal(lessons.update(g.s).id,id);lessons.dismiss(0);}
+  assert.equal(lessons.update(g.s),null);lessons.begin();assert.equal(lessons.update(g.s),null);
+  const returning=new EducationDirector([...lessons.seen]);assert.equal(returning.update(g.s),null);
+  g.s.level=2;g.s.progress=1;g.s.elapsed=2;assert.equal(new EducationDirector().update(g.s),null);
+});
+test('new vehicle lessons are contextual, safe to read and not repeated on retry',()=>{
+  const lessons=new EducationDirector(['move','dash','navigation','island','red']),g=isolated(1);g.s.elapsed=2;
+  g.s.vehicles=[{type:'car',x:300,y:300}];assert.equal(lessons.update(g.s,{safe:false}),null);
+  assert.equal(lessons.update(g.s,{safe:true}).id,'car');lessons.dismiss(2);
+  g.s.elapsed=3.2;g.s.vehicles=[{type:'straight',x:300,y:300,changeWarning:true}];assert.equal(lessons.update(g.s).id,'lane');lessons.dismiss(3.2);
+  g.s.elapsed=4.4;g.s.vehicles=[{type:'straight',x:300,y:300,boostWarning:true}];assert.equal(lessons.update(g.s).id,'boost');lessons.dismiss(4.4);
+  lessons.begin();g.s.elapsed=6;assert.equal(lessons.update(g.s),null);
+});
+
+function mockContext(){
+  const params=()=>({value:0,setValueAtTime(v){assert.ok(Number.isFinite(v));},linearRampToValueAtTime(v){assert.ok(Number.isFinite(v));},exponentialRampToValueAtTime(v){assert.ok(Number.isFinite(v)&&v>0);},setTargetAtTime(v){assert.ok(Number.isFinite(v));}});
+  const c={state:'running',currentTime:0,sampleRate:1000,destination:{},scheduled:[],resume(){this.state='running';return Promise.resolve();}};
+  c.createGain=()=>({gain:params(),connect(){},disconnect(){}});
+  const voice=()=>{const v={frequency:params(),connect(){},disconnect(){},start(t){assert.ok(Number.isFinite(t));c.scheduled.push({v,t});},stop(){}};return v;};
+  c.createOscillator=voice;c.createBufferSource=voice;c.createBuffer=()=>({getChannelData:()=>new Float32Array(1000)});
+  return c;
+}
+function soundState(){return{mode:'playing',level:0,progress:0,worldTime:0,remaining:25,entered:false,segment:{kind:'cross',green:true}};}
+test('BGM loops after a user unlock and can be muted independently of effects',()=>{
+  const c=mockContext();let created=0;const audio=new AudioDirector({contextFactory:()=>{created++;return c;}}),s=soundState();
+  assert.equal(created,0);audio.unlock();assert.equal(created,1);
+  for(let i=0;i<180;i++){c.currentTime=i/30;audio.update(s);}
+  assert.ok(c.scheduled.length>35);audio.setMusic(false);const before=c.scheduled.length;c.currentTime+=1;audio.update(s);assert.equal(c.scheduled.length,before);
+  audio.cue('red');assert.equal(c.scheduled.length,before+2);
+  audio.setEnabled(false);audio.cue('hit3');c.currentTime+=1;audio.update(s);assert.equal(c.scheduled.length,before+2);
+});
+test('red signal sounds once per phase and the final ten seconds tick once each',()=>{
+  const c=mockContext(),audio=new AudioDirector({contextFactory:()=>c,music:false}),s=soundState();audio.unlock();
+  s.segment.green=false;s.worldTime=9;for(let i=0;i<30;i++)audio.update(s);assert.equal(audio.events.filter(e=>e==='red').length,1);
+  s.mode='paused';audio.update(s);s.mode='playing';audio.update(s);assert.equal(audio.events.filter(e=>e==='red').length,1);
+  s.segment.green=true;
+  for(let second=10;second>=1;second--){s.remaining=second-.02;for(let frame=0;frame<20;frame++)audio.update(s);}
+  assert.equal(audio.events.filter(e=>e==='countdown').length,7);assert.equal(audio.events.filter(e=>e==='urgent').length,3);
+});
+test('lessons suppress countdown alarms and impact audio has a valid dramatic layered score',()=>{
+  const c=mockContext(),audio=new AudioDirector({contextFactory:()=>c}),s=soundState();audio.unlock();s.remaining=5;audio.update(s,true);assert.deepEqual(audio.events,[]);
+  for(const kind of['hit1','hit2','hit3']){
+    const plan=cuePlan(kind);assert.ok(plan.length>=7);assert.ok(plan.some(n=>n.type==='noise'));assert.ok(plan.some(n=>n.to>n.freq));assert.ok(plan.some(n=>n.to<n.freq));
+    const count=c.scheduled.length;audio.cue(kind);assert.equal(c.scheduled.length-count,plan.length);
+  }
 });
