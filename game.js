@@ -1,6 +1,6 @@
-import {Game, LEVELS, NODES, isSafe} from './engine.js?v=3.1';
-import {render} from './renderer.js?v=3.1';
-import {AudioDirector, EducationDirector} from './experience.js?v=3.1';
+import {Game, LEVELS, NODES, isSafe} from './engine.js?v=3.2';
+import {render} from './renderer.js?v=3.2';
+import {AudioDirector, EducationDirector} from './experience.js?v=3.2';
 
 const $=id=>document.getElementById(id);
 const game=new Game(0),ctx=$('game').getContext('2d'),navCtx=$('nav-map').getContext('2d');
@@ -10,14 +10,19 @@ try{
   const saved=localStorage.getItem('sz-crossing-v3');
   if(saved)store={...store,...JSON.parse(saved)};
   else {const previous=JSON.parse(localStorage.getItem('sz-crossing-v2')||'{}');store={...store,...previous,records:{...(previous.records||{})},educationSeen:[]};delete store.records[2];}
-  sound=store.sound;musicEnabled=store.music!==false;reducedMotion=store.reducedMotion;
+  reducedMotion=store.reducedMotion;
 }catch{}
+// Every page visit starts with audio enabled; mute controls apply to this visit.
+store.sound=sound=true;store.music=musicEnabled=true;
 function save(){try{localStorage.setItem('sz-crossing-v3',JSON.stringify(store));}catch{}}
 function clearInputs(){keys.clear();joystick={x:0,y:0};dashPending=false;lookPointer=false;$('stick').style.transform='translate(0px,0px)';game.setLooking(false);}
 
 const soundtrack=new AudioDirector({enabled:sound,music:musicEnabled});
 const lessons=new EducationDirector(Array.isArray(store.educationSeen)?store.educationSeen:[]);
 function prepareAudio(){soundtrack.unlock();}
+// Try immediately, then recover automatically from autoplay restrictions.
+for(const event of ['pointerdown','pointerup','click','keydown'])
+  document.addEventListener(event,prepareAudio,{capture:true});
 function playCue(kind){soundtrack.cue(kind);}
 function syncGuide(s){
   const visible=!!lessons.active&&s.mode==='playing',box=$('guide-bubble');box.hidden=!visible;
@@ -60,7 +65,7 @@ $('primary-btn').addEventListener('click',primary);$('secondary-btn').addEventLi
 $('pause-btn').addEventListener('click',togglePause);
 document.querySelectorAll('.level-btn').forEach(button=>button.addEventListener('click',()=>start(Number(button.dataset.level))));
 $('sound-btn').addEventListener('click',()=>{sound=!sound;store.sound=sound;soundtrack.setEnabled(sound);save();prepareAudio();updateUI();});
-$('music-btn').addEventListener('click',()=>{musicEnabled=!(soundtrack.ctx?.state==='running'&&musicEnabled);store.music=musicEnabled;soundtrack.setMusic(musicEnabled);save();prepareAudio();updateUI();});
+$('music-btn').addEventListener('click',()=>{musicEnabled=!musicEnabled;store.music=musicEnabled;soundtrack.setMusic(musicEnabled);save();prepareAudio();updateUI();});
 $('motion-btn').addEventListener('click',()=>{reducedMotion=!reducedMotion;game.state.reducedMotion=reducedMotion;store.reducedMotion=reducedMotion;save();updateUI();});
 document.addEventListener('keydown',e=>{
   if(['Enter','Space'].includes(e.code)&&e.target.closest?.('button,a,input,select,textarea'))return;
@@ -131,7 +136,9 @@ function updateUI(){
   $('dash-btn').classList.toggle('cooling',s.dashCooldown>0);
   $('dash-btn').setAttribute('aria-label',s.dashCooldown>0?'冲刺冷却中':'冲刺');
   $('sound-btn').textContent=sound?'声音 开':'声音 关';$('sound-btn').setAttribute('aria-pressed',String(sound));
-  $('music-btn').textContent=sound&&(!soundtrack.ctx||soundtrack.ctx.state!=='running')?'开启音乐':musicEnabled?'音乐 开':'音乐 关';$('music-btn').disabled=!sound;$('music-btn').setAttribute('aria-pressed',String(musicEnabled&&sound));
+  const musicWaiting=sound&&musicEnabled&&soundtrack.ctx?.state!=='running';
+  $('music-btn').textContent=!sound||!musicEnabled?'音乐 关':musicWaiting?'音乐 待播放':'音乐 开';
+  $('music-btn').title=musicWaiting?'音乐已默认开启，轻点页面任意位置即可播放':'单独切换背景音乐';$('music-btn').disabled=!sound;$('music-btn').setAttribute('aria-pressed',String(musicEnabled&&sound));
   $('motion-btn').textContent=reducedMotion?'低动态 开':'低动态 关';$('motion-btn').setAttribute('aria-pressed',String(reducedMotion));
   document.body.classList.toggle('looking',s.looking);
   document.body.classList.toggle('in-game',s.mode==='playing'||s.mode==='effect');
@@ -228,4 +235,4 @@ function frame(now){
   hud+=dt;if(hud>.08){hud=0;updateUI();drawNavigation();}
   render(ctx,s);soundtrack.update(s,!!lessons.active&&s.mode==='playing');requestAnimationFrame(frame);
 }
-updateUI();drawNavigation();requestAnimationFrame(frame);
+prepareAudio();updateUI();drawNavigation();requestAnimationFrame(frame);

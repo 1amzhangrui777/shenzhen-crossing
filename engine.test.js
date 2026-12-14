@@ -327,3 +327,17 @@ test('an interrupted audio context can resume, and a closed context is recreated
   audio.unlock();audio.ctx.state='interrupted';audio.unlock();assert.equal(audio.ctx.state,'running');assert.equal(created,1);
   audio.ctx.state='closed';audio.unlock();assert.equal(audio.ctx.state,'running');assert.equal(created,2);
 });
+
+
+test('blocked page-load audio retries on interaction, and manual mute stays muted',async()=>{
+  const c=mockContext();c.state='suspended';let allowed=false,attempts=0;
+  c.resume=function(){attempts++;if(!allowed)return Promise.reject(new Error('Autoplay blocked'));this.state='running';return Promise.resolve();};
+  const audio=new AudioDirector({contextFactory:()=>c}),s={...soundState(),mode:'ready'};
+  assert.equal(audio.enabled,true);assert.equal(audio.musicEnabled,true);
+  audio.unlock();await Promise.resolve();audio.update(s);
+  assert.equal(c.scheduled.length,0);assert.equal(audio.lastError,'Autoplay blocked');
+  allowed=true;audio.unlock();audio.update(s);
+  assert.equal(c.state,'running');assert.equal(audio.lastError,null);assert.ok(c.scheduled.length>=3);
+  audio.setEnabled(false);c.state='suspended';const before=attempts;audio.unlock();
+  assert.equal(attempts,before);assert.equal(audio.enabled,false);
+});
