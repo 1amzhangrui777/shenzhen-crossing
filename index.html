@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#17382f">
+  <meta name="description" content="一边看导航，一边在外卖车流里找空隙。三关离谱的深圳过马路生存小游戏。">
+  <title>深圳，过个马路 · 路口生存实录</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="wordmark" href="./" aria-label="深圳过个马路首页">
+        <span class="wordmark-icon" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M8 11h16l-2 17H10L8 11Z" fill="#ffdb45" stroke="currentColor" stroke-width="2.5"/><path d="M6 11h20M18 11l3-9" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="14" cy="21" r="1.5" fill="currentColor"/><circle cx="19" cy="24" r="1.5" fill="currentColor"/><circle cx="13" cy="25" r="1.5" fill="currentColor"/></svg></span>
+        <span>路口生存实录<span class="wordmark-en">SHENZHEN CROSSING</span></span>
+      </a>
+      <span class="demo-tag">可玩 DEMO</span>
+      <div class="top-actions">
+        <button id="sound-btn" class="icon-btn" type="button" title="切换声音" aria-label="切换声音">声音 <span>开</span></button>
+        <button id="motion-btn" class="icon-btn motion-btn" type="button" title="减弱震屏与旋转" aria-label="切换低动态效果">低动态 <span>关</span></button>
+        <button id="pause-btn" class="icon-btn pause-btn" type="button" title="暂停 Esc" aria-label="暂停游戏"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4v12M14 4v12" stroke="currentColor" stroke-width="3" stroke-linecap="round"/></svg><span>暂停</span></button>
+      </div>
+    </header>
+
+    <main class="game-layout">
+      <aside class="left-rail">
+        <div class="brand-block">
+          <div class="eyebrow"><span class="tiny-crosswalk" aria-hidden="true"></span> 今日通勤难度：离谱</div>
+          <h1>深圳，<br>过个马路<span class="title-dot">。</span></h1>
+          <p class="brand-description">公司只有一条马路远，<br>人生还有亿点点绕。</p>
+          <div class="sticker">人没到，奶茶先到。</div>
+        </div>
+
+        <nav class="level-list" aria-label="选择关卡">
+          <p class="rail-label">试玩版 · 三关自由选择</p>
+          <button class="level-btn active" type="button" data-level="0"><span class="level-number">01</span><span class="level-name">公司就在对面<small>先活着过去</small></span><span class="level-mark" aria-hidden="true">●</span></button>
+          <button class="level-btn" type="button" data-level="1"><span class="level-number">02</span><span class="level-name">请在街角右转<small>方向比努力重要</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
+          <button class="level-btn" type="button" data-level="2"><span class="level-number">03</span><span class="level-name">重新规划人生<small>欢迎来到折叠路口</small></span><span class="level-mark" aria-hidden="true">◇</span></button>
+        </nav>
+
+        <div class="rules-note">
+          <span class="note-pin" aria-hidden="true"></span>
+          <strong>过马路也要讲策略。</strong>
+          <p>认准导航路线<br>绿灯起步，斑马线通行<br>到了安全岛，喘口气。</p>
+          <span class="note-doodle" aria-hidden="true">↗</span>
+        </div>
+      </aside>
+
+      <section class="play-column" aria-label="过马路游戏">
+        <div class="game-hud">
+          <div class="hud-level"><span class="hud-caption">当前任务</span><strong id="level-title">公司就在对面</strong></div>
+          <div class="hud-milk"><span class="hud-caption">奶茶完整度</span><div id="milk" aria-label="奶茶完整度 3 格">🧋🧋🧋</div></div>
+          <div class="hud-time"><span class="hud-caption">步行耗时</span><strong id="timer">00:00</strong></div>
+        </div>
+
+        <div id="board-wrap" class="board-wrap">
+          <canvas id="game" width="720" height="720" tabindex="0" aria-label="深圳十字路口。使用方向键或 WASD 移动，空格冲刺，按住 E 查看导航。"></canvas>
+          <div class="board-badge"><span aria-hidden="true">✦</span> 深 圳 · 午 高 峰</div>
+          <div id="overlay" class="game-overlay" role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+            <div id="overlay-card" class="overlay-card">
+              <span id="overlay-kicker" class="overlay-kicker">深圳生存实录</span>
+              <div class="cover-art" aria-hidden="true">
+                <svg viewBox="0 0 250 114" fill="none">
+                  <ellipse cx="125" cy="98" rx="99" ry="7" fill="#17382f" opacity=".1"/>
+                  <path d="M30 75h34M20 88h28M192 70h33M199 83h36" stroke="#17382f" stroke-width="3" stroke-linecap="round"/>
+                  <path d="M91 46l-17 42h70l18-42H91Z" fill="#ffdb45" stroke="#17382f" stroke-width="3.5" stroke-linejoin="round"/>
+                  <path d="m94 44 14-13 12 16M128 46l8-21 17 10" stroke="#17382f" stroke-width="4" stroke-linecap="round"/>
+                  <circle cx="79" cy="88" r="13" fill="#fff9e8" stroke="#17382f" stroke-width="4"/><circle cx="160" cy="88" r="13" fill="#fff9e8" stroke="#17382f" stroke-width="4"/>
+                  <path d="m109 35 15 18-7 21M125 54h23l15 33M155 51l14-15 9 2" stroke="#17382f" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+                  <circle cx="113" cy="22" r="12" fill="#f1b58c" stroke="#17382f" stroke-width="3"/><path d="M101 20c-1-16 22-18 25-2l-25 2Z" fill="#17382f"/>
+                  <path d="m137 8 12-5m-8 17h15M71 24l-8-7" stroke="#17382f" stroke-width="3" stroke-linecap="round"/>
+                  <g transform="rotate(17 184 30)"><path d="M174 18h23l-3 28h-17l-3-28Z" fill="#ff9b55" stroke="#17382f" stroke-width="2.5"/><path d="M171 18h29m-13-1 4-14" stroke="#17382f" stroke-width="2.5" stroke-linecap="round"/><circle cx="183" cy="38" r="2" fill="#17382f"/><circle cx="188" cy="33" r="2" fill="#17382f"/></g>
+                </svg>
+              </div>
+              <h2 id="overlay-title">公司就在对面。</h2>
+              <p id="overlay-copy">一边看导航，一边在外卖车流里找条活路。</p>
+              <div id="overlay-stats" class="overlay-stats"></div>
+              <div id="help-panel" class="help-panel" hidden>
+                <p><strong>电脑</strong>　WASD / 方向键移动，空格冲刺，按住 E 看导航。</p>
+                <p><strong>手机</strong>　左侧摇杆移动，右侧按钮冲刺，按住导航查看地图。</p>
+                <p><strong>正确过街</strong>　按导航顺序，绿灯起步，沿斑马线走。安全岛会保存进度。</p>
+                <p><strong>看导航时</strong>　你会停下，电动车可不会。站在安全区再慢慢研究。</p>
+              </div>
+              <button id="primary-btn" class="primary-btn" type="button">开始过马路</button>
+              <button id="secondary-btn" class="secondary-btn" type="button">怎么玩</button>
+              <span class="overlay-footnote">3 格奶茶 · 按路线走 · 撞飞算工伤吗</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="live-strip"><span id="signal-label" class="signal-label">等绿灯再出发</span><span id="progress-label">过街进度 0 / 2</span></div>
+        <div id="toast" class="toast" role="status" aria-live="polite">先看导航，目的地真的就在对面吗？</div>
+
+        <div class="game-controls">
+          <div class="keyboard-hints"><span><kbd>WASD</kbd> 移动</span><span><kbd>空格</kbd> 冲刺</span><span><kbd>E</kbd> 看导航</span></div>
+          <div id="joystick" class="joystick" role="group" aria-label="触屏移动摇杆"><span class="joystick-ring" aria-hidden="true"></span><span id="stick" class="stick" aria-hidden="true"></span><span class="joystick-caption">移动</span></div>
+          <div class="action-controls">
+            <button id="look-btn" class="look-btn" type="button"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="3" stroke="currentColor" stroke-width="2"/><path d="M9 6h6M10 18h4m-5-5 3-4 3 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>按住看导航<small>E</small></span></button>
+            <button id="dash-btn" class="dash-btn" type="button"><span id="dash-fill" class="dash-fill"></span><span class="dash-content"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m14 2-9 12h7l-2 8 10-13h-7l1-7Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg><span>冲刺<small>空格</small></span></span></button>
+          </div>
+        </div>
+      </section>
+
+      <aside class="right-rail">
+        <div id="nav" class="phone" aria-label="手机导航">
+          <div class="phone-notch" aria-hidden="true"></div>
+          <div class="phone-heading"><strong>民间导航<span>™</span></strong><span class="gps-chip">GPS 在线</span></div>
+          <div class="phone-body">
+            <div class="nav-map-wrap"><canvas id="nav-map" width="220" height="220" aria-label="导航路线图"></canvas><span class="map-north">N</span></div>
+            <div class="phone-directions"><span class="phone-caption">下一步</span><strong id="nav-step">向北过街</strong><span id="nav-destination" class="nav-destination">目的地：未来科技</span></div>
+          </div>
+          <div class="phone-bottom"><span class="route-dot"></span> 路线保真，人生不保。</div>
+        </div>
+        <div class="right-comment"><span class="comment-asterisk">✳</span><p>看导航时你会停下。<br><strong>外卖车不会。</strong></p><span class="comment-line" aria-hidden="true"></span></div>
+        <div class="survival-tip"><span class="rail-label">路口生存小贴士</span><p>安全岛是你的存档点。<br>奶茶是你的生命值。<br>公司是你的……算了。</p></div>
+      </aside>
+    </main>
+    <footer class="footer"><span>无需下载 · 三关试玩</span><span>被撞飞也别忘了看导航。</span><span class="footer-stamp">深圳限定精神状态</span></footer>
+  </div>
+  <script type="module" src="./game.js"></script>
+</body>
+</html>

@@ -1,0 +1,191 @@
+import {Game, LEVELS, NODES} from './engine.js';
+import {render} from './renderer.js';
+
+const $=id=>document.getElementById(id);
+const game=new Game(0),ctx=$('game').getContext('2d'),navCtx=$('nav-map').getContext('2d');
+let keys=new Set(),joystick={x:0,y:0},dashPending=false,lookPointer=false,lastMode='',lastLooking=false;
+let sound=true,reducedMotion=false,store={records:{},sound:true,reducedMotion:false},lastEffect=null,lastStep=0;
+try{store={...store,...JSON.parse(localStorage.getItem('sz-crossing-v1')||'{}')};sound=store.sound;reducedMotion=store.reducedMotion;}catch{}
+function save(){try{localStorage.setItem('sz-crossing-v1',JSON.stringify(store));}catch{}}
+function clearInputs(){keys.clear();joystick={x:0,y:0};dashPending=false;lookPointer=false;$('stick').style.transform='translate(0px,0px)';game.setLooking(false);}
+
+let audio=null,lastBeat=-1;
+function prepareAudio(){if(!sound)return;try{audio??=new (window.AudioContext||window.webkitAudioContext)();if(audio.state==='suspended')audio.resume();}catch{}}
+function note(freq,duration=.08,volume=.04,type='square',delay=0){
+  if(!sound||!audio||audio.state!=='running')return;
+  const osc=audio.createOscillator(),gain=audio.createGain(),t=audio.currentTime+delay;
+  osc.type=type;osc.frequency.setValueAtTime(freq,t);gain.gain.setValueAtTime(volume,t);gain.gain.exponentialRampToValueAtTime(.001,t+duration);
+  osc.connect(gain);gain.connect(audio.destination);osc.start(t);osc.stop(t+duration);
+}
+function playCue(kind){
+  if(kind==='hit3'){[440,330,220,110].forEach((f,i)=>note(f,.16,.05,'sawtooth',i*.11));}
+  else if(kind==='hit1'||kind==='hit2'){note(105,.18,.07,'sawtooth');note(680,.13,.025,'triangle',.1);}
+  else if(kind==='rule'){note(220,.12,.04);note(165,.15,.04,'square',.14);}
+  else if(kind==='win'){[523,659,784,1047].forEach((f,i)=>note(f,.2,.04,'triangle',i*.1));}
+  else if(kind==='checkpoint'){note(659,.1,.03,'triangle');note(880,.12,.03,'triangle',.09);}
+  else if(kind==='dash'){note(780,.06,.02,'triangle');}
+}
+function music(s){
+  if(s.mode!=='playing'||!sound)return;
+  const beat=Math.floor(s.worldTime/.42);
+  if(beat!==lastBeat){lastBeat=beat;const melody=[262,0,330,392,0,330,294,0,262,330,440,392,330,0,294,0];
+    if(melody[beat%16])note(melody[beat%16],.09,.009,'triangle');
+    if(beat%4===0)note([131,131,175,196][Math.floor(beat/4)%4],.17,.012,'triangle');
+  }
+}
+
+function start(level=game.state.level){
+  prepareAudio();game.reset(level);game.state.reducedMotion=reducedMotion;clearInputs();lastMode='';lastEffect=null;lastStep=0;lastBeat=-1;
+  $('help-panel').hidden=true;updateUI();$('game').focus({preventScroll:true});
+}
+function togglePause(){
+  if(game.state.mode==='ready')return;
+  game.pause();clearInputs();lastMode='';updateUI();
+}
+function primary(){
+  const s=game.state;
+  if(s.mode==='paused'){togglePause();return;}
+  if(s.mode==='won'&&s.level<2){start(s.level+1);return;}
+  start(s.level);
+}
+function secondary(){
+  const s=game.state;
+  if(s.mode==='ready'){$('help-panel').hidden=!$('help-panel').hidden;return;}
+  if(s.mode==='paused'||s.mode==='won'){start(s.level);return;}
+  if(s.mode==='lost'){s.mode='ready';lastMode='';updateUI();}
+}
+$('primary-btn').addEventListener('click',primary);$('secondary-btn').addEventListener('click',secondary);
+$('pause-btn').addEventListener('click',togglePause);
+document.querySelectorAll('.level-btn').forEach(button=>button.addEventListener('click',()=>start(Number(button.dataset.level))));
+$('sound-btn').addEventListener('click',()=>{sound=!sound;store.sound=sound;save();prepareAudio();updateUI();});
+$('motion-btn').addEventListener('click',()=>{reducedMotion=!reducedMotion;game.state.reducedMotion=reducedMotion;store.reducedMotion=reducedMotion;save();updateUI();});
+document.addEventListener('keydown',e=>{
+  if(['Enter','Space'].includes(e.code)&&e.target.closest?.('button,a,input,select,textarea'))return;
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','KeyE'].includes(e.code))e.preventDefault();
+  if(e.repeat)return;
+  if(e.code==='Escape'||e.code==='KeyP'){togglePause();return;}
+  const s=game.state;
+  if(s.mode==='effect'){game.skipEffect();return;}
+  if(e.code==='Enter'&&(s.mode!=='playing')){primary();return;}
+  if(e.code==='Space'&&s.mode==='ready'){primary();return;}
+  if(e.code==='KeyR'&&['playing','lost','won'].includes(s.mode)){start();return;}
+  if(s.mode!=='playing')return;
+  keys.add(e.code);if(e.code==='Space')dashPending=true;
+});
+document.addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='KeyE')releaseLook();});
+function releaseLook(){
+  lookPointer=false;game.setLooking(false);
+  for(const key of ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowLeft','ArrowDown','ArrowRight'])keys.delete(key);
+  joystick={x:0,y:0};$('stick').style.transform='translate(0px,0px)';
+}
+$('look-btn').addEventListener('pointerdown',e=>{e.preventDefault();if(game.state.mode!=='playing')return;lookPointer=true;e.currentTarget.setPointerCapture(e.pointerId);prepareAudio();});
+for(const name of ['pointerup','pointercancel','lostpointercapture'])$('look-btn').addEventListener(name,releaseLook);
+$('dash-btn').addEventListener('pointerdown',e=>{e.preventDefault();prepareAudio();dashPending=true;});
+$('dash-btn').addEventListener('click',e=>{if(e.detail===0){prepareAudio();dashPending=true;}});
+$('look-btn').addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();lookPointer=true;}});
+$('look-btn').addEventListener('keyup',e=>{if(e.code==='Space'){e.preventDefault();releaseLook();}});
+$('game').addEventListener('pointerdown',()=>{if(game.state.mode==='effect')game.skipEffect();});
+let joystickPointer=null;
+function moveJoystick(e){
+  if(e.pointerId!==joystickPointer)return;
+  const r=$('joystick').getBoundingClientRect(),dx=e.clientX-r.left-r.width/2,dy=e.clientY-r.top-r.height/2;
+  const radius=r.width*.33,len=Math.hypot(dx,dy),k=len>radius?radius/len:1;
+  joystick={x:dx*k/radius,y:dy*k/radius};if(len<radius*.12)joystick={x:0,y:0};
+  $('stick').style.transform=`translate(${dx*k}px,${dy*k}px)`;
+}
+$('joystick').addEventListener('pointerdown',e=>{e.preventDefault();if(game.state.mode!=='playing')return;joystickPointer=e.pointerId;e.currentTarget.setPointerCapture(e.pointerId);moveJoystick(e);prepareAudio();});
+$('joystick').addEventListener('pointermove',moveJoystick);
+for(const name of ['pointerup','pointercancel','lostpointercapture'])$('joystick').addEventListener(name,()=>{joystickPointer=null;joystick={x:0,y:0};$('stick').style.transform='translate(0px,0px)';});
+window.addEventListener('blur',()=>{if(['playing','effect'].includes(game.state.mode)){game.pause();clearInputs();lastMode='';updateUI();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&['playing','effect'].includes(game.state.mode)){game.pause();clearInputs();lastMode='';updateUI();}});
+
+const formatTime=t=>`${Math.floor(t/60).toString().padStart(2,'0')}:${Math.floor(t%60).toString().padStart(2,'0')}`;
+function updateUI(){
+  const s=game.state,data=LEVELS[s.level],seg=s.segment;
+  $('level-title').textContent=data.title;
+  $('progress-label').textContent=`过街 ${Math.min(s.progress,data.side.length)}/${data.side.length}`;
+  $('timer').textContent=formatTime(s.elapsed);
+  $('milk').innerHTML=Array.from({length:3},(_,i)=>`<span class="milk-cup ${i<s.hp?'full':'empty'}" aria-hidden="true">${i<s.hp?'🧋':'·'}</span>`).join('');
+  $('milk').setAttribute('aria-label',`奶茶完整度 ${s.hp} 格，共3格`);
+  $('signal-label').textContent=`${seg.green?'绿灯可起步':'红灯请稍等'} · ${seg.countdown}s`;
+  $('signal-label').classList.toggle('is-red',!seg.green);
+  const direction=seg.to.x>seg.from.x?'向东':seg.to.x<seg.from.x?'向西':seg.to.y>seg.from.y?'向南':'向北';
+  $('nav-step').textContent=s.mode==='won'?'已到达正确目的地':`${direction}过街 · ${s.progress%2===0?'先到安全岛':'再到对面街角'}`;
+  $('nav-destination').textContent=data.destination;
+  const message=s.noticeTime>0?s.notice:s.event?.warning?(s.event.type==='portal'?'前方传送门开启，注意路面箭头。':'检测到立体配送，请给叠罗汉让个位。'):'看导航找方向，看路面找空隙。';
+  $('toast').textContent=message;
+  $('toast').classList.toggle('impact',s.mode==='effect');
+  $('dash-fill').style.transform=`scaleX(${1-s.dashCooldown/2.5})`;
+  $('dash-btn').classList.toggle('cooling',s.dashCooldown>0);
+  $('dash-btn').setAttribute('aria-label',s.dashCooldown>0?'冲刺冷却中':'冲刺');
+  $('sound-btn').textContent=sound?'声音 开':'声音 关';$('sound-btn').setAttribute('aria-pressed',String(sound));
+  $('motion-btn').textContent=reducedMotion?'低动态 开':'低动态 关';$('motion-btn').setAttribute('aria-pressed',String(reducedMotion));
+  document.body.classList.toggle('looking',s.looking);
+  document.body.classList.toggle('in-game',s.mode==='playing'||s.mode==='effect');
+  document.querySelectorAll('.level-btn').forEach((button,i)=>{button.disabled=false;button.classList.toggle('active',i===s.level);button.setAttribute('aria-pressed',String(i===s.level));const record=store.records?.[i];button.title=record?`最佳 ${record.stars} 星 · ${formatTime(record.time)}`:'试玩关卡，可直接选择';});
+  $('pause-btn').disabled=['ready','won','lost'].includes(s.mode);
+  if(s.mode!==lastMode){
+    const previous=lastMode;lastMode=s.mode;
+    if(s.mode==='effect'){clearInputs();playCue(s.effect.kind);lastEffect=s.effect;}
+    if(s.mode==='playing'&&previous==='effect')clearInputs();
+    const visible=['ready','won','lost','paused'].includes(s.mode);$('overlay').hidden=!visible;
+    if(visible){
+      clearInputs();$('help-panel').hidden=true;$('overlay-stats').textContent='';
+      document.querySelector('.cover-art').hidden=s.mode!=='ready';
+      $('secondary-btn').hidden=false;
+      if(s.mode==='ready'){
+        $('overlay-kicker').textContent='深圳路口 · 生存实录';$('overlay-title').textContent='公司就在对面。';
+        $('overlay-copy').textContent='一边看导航，一边在外卖车流里找条活路。走对路，才算过。';
+        $('primary-btn').textContent='开始过马路';$('secondary-btn').textContent='怎么玩';
+      }else if(s.mode==='paused'){
+        $('overlay-kicker').textContent='先喘口气';$('overlay-title').textContent='路口已暂停';$('overlay-copy').textContent='奶茶、红绿灯和骑手都在等你。按 Esc 或点下面继续。';
+        $('primary-btn').textContent='继续过马路';$('secondary-btn').textContent='重玩本关';
+      }else if(s.mode==='won'){
+        playCue('win');$('overlay-kicker').textContent='成功抵达 · '+['','一星通关','二星通关','奶茶守恒定律'][s.stars];
+        $('overlay-title').textContent=s.level===2?'今天居家办公。':'居然走到了。';$('overlay-copy').textContent=data.end;
+        $('overlay-stats').textContent=`${'★'.repeat(s.stars)}${'☆'.repeat(3-s.stars)}　${formatTime(s.elapsed)}　碰撞 ${s.collisions}　走错 ${s.errors}`;
+        $('primary-btn').textContent=s.level<2?'挑战下一关':'再来一场人生';$('secondary-btn').textContent='重玩本关';
+        const old=store.records?.[s.level];store.records??={};
+        store.records[s.level]={stars:Math.max(old?.stars||0,s.stars),time:Math.min(old?.time??Infinity,s.elapsed)};save();
+      }else{
+        $('overlay-kicker').textContent='奶茶完整度归零';$('overlay-title').textContent='您已偏离地球。';$('overlay-copy').textContent='人还在路上，奶茶已先行到达。下一次，先看导航再看命。';
+        $('overlay-stats').textContent=`${formatTime(s.elapsed)}　已完成 ${s.progress}/${data.side.length} 段　撞飞 ${s.collisions} 次`;
+        $('primary-btn').textContent='再过一次';$('secondary-btn').textContent='回到开始';
+      }
+    }
+  }
+}
+function drawNavigation(){
+  const s=game.state,c=navCtx,w=220,scale=.24,offset=23;
+  c.clearRect(0,0,w,w);c.fillStyle='#e9efdf';c.fillRect(0,0,w,w);
+  c.strokeStyle='#c9d4c2';c.lineWidth=38;
+  c.beginPath();c.moveTo(0,110);c.lineTo(w,110);c.moveTo(110,0);c.lineTo(110,w);c.stroke();
+  const pos=p=>({x:offset+p.x*scale,y:offset+p.y*scale}),data=LEVELS[s.level];
+  c.lineWidth=6;c.lineCap='round';c.lineJoin='round';
+  data.route.slice(1).forEach((node,i)=>{
+    const a=pos(NODES[data.route[i]]),b=pos(NODES[node]);c.strokeStyle=i<s.progress?'#79aa91':'#173e31';
+    c.setLineDash(i<s.progress?[]:[7,7]);c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+  });c.setLineDash([]);
+  data.route.forEach((node,i)=>{const p=pos(NODES[node]);c.fillStyle=i<=s.progress?'#fbd443':'#fcfff7';c.strokeStyle='#173e31';c.lineWidth=2;c.beginPath();c.arc(p.x,p.y,i===data.route.length-1?7:4,0,Math.PI*2);c.fill();c.stroke();});
+  const end=pos(NODES[data.route.at(-1)]);c.fillStyle='#173e31';c.font='bold 12px sans-serif';c.textAlign='center';c.fillText('终点',end.x,end.y-13);
+  const p=pos(s.player);c.fillStyle='#f47743';c.strokeStyle='#fff';c.lineWidth=3;c.beginPath();c.arc(p.x,p.y,7,0,Math.PI*2);c.fill();c.stroke();
+  c.save();c.translate(p.x,p.y);c.rotate(s.player.angle);c.fillStyle='#173e31';c.beginPath();c.moveTo(13,0);c.lineTo(7,-4);c.lineTo(7,4);c.closePath();c.fill();c.restore();
+  c.textAlign='left';c.fillStyle='#537361';c.font='bold 11px sans-serif';c.fillText('N 北',10,16);
+}
+let last=performance.now(),hud=0;
+function frame(now){
+  const dt=Math.min((now-last)/1000,.05);last=now;
+  const s=game.state;
+  const looking=lookPointer||keys.has('KeyE');
+  if(lastLooking&&!looking)releaseLook();lastLooking=looking;game.setLooking(looking);
+  const x=(keys.has('KeyD')||keys.has('ArrowRight')?1:0)-(keys.has('KeyA')||keys.has('ArrowLeft')?1:0)+joystick.x;
+  const y=(keys.has('KeyS')||keys.has('ArrowDown')?1:0)-(keys.has('KeyW')||keys.has('ArrowUp')?1:0)+joystick.y;
+  const dash=dashPending;dashPending=false;
+  if(dash&&s.mode==='playing'&&s.dashCooldown<=0&&!s.looking)playCue('dash');
+  game.update(dt,{x,y,dash});s.reducedMotion=reducedMotion;
+  if(s.progress!==lastStep){if(s.progress>lastStep&&s.mode!=='won')playCue('checkpoint');lastStep=s.progress;}
+  if(s.mode!==lastMode)updateUI();
+  hud+=dt;if(hud>.08){hud=0;updateUI();drawNavigation();}
+  render(ctx,s);music(s);requestAnimationFrame(frame);
+}
+updateUI();drawNavigation();requestAnimationFrame(frame);
